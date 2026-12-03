@@ -125,6 +125,7 @@
       </div>
       <label>Mes que estás rindiendo</label>
       <div class="pillrow" id="mesRow"></div>
+      <div class="sub" id="mesAviso" style="margin-top:6px;"></div>
       <div class="saldo" id="saldo"></div>
     </div>
 
@@ -293,10 +294,16 @@ function guardarConfig(){
 const hoy = new Date();
 const MES_ACT = mesStr(hoy);
 const MES_ANT = mesStr(new Date(hoy.getFullYear(), hoy.getMonth()-1, 1));
-let MES = hoy.getDate() <= 10 ? MES_ANT : MES_ACT;     // los primeros 10 días se rinde el mes anterior
+let DIA_LIMITE = 8;            // el script manda el valor real (DIA_LIMITE en el código .gs)
+let MESES_ABIERTOS = hoy.getDate() <= DIA_LIMITE ? [MES_ANT, MES_ACT] : [MES_ACT];
+let MES = MESES_ABIERTOS[0];   // hasta el día 8 se rinde el mes anterior; después, el mes en curso
 function dibujarMeses(){
-  document.getElementById('mesRow').innerHTML = [MES_ANT, MES_ACT].map(m =>
+  document.getElementById('mesRow').innerHTML = MESES_ABIERTOS.map(m =>
     `<div class="pill ${m===MES?'selected':''}" onclick="cambiarMes('${m}')">${esc(mesNombre(m))}</div>`).join('');
+  const aviso = MESES_ABIERTOS.includes(MES_ANT)
+    ? `Tenés hasta el ${DIA_LIMITE} de ${MESES[hoy.getMonth()]} para rendir ${mesNombre(MES_ANT)}.`
+    : `El plazo para rendir ${mesNombre(MES_ANT)} cerró el ${DIA_LIMITE} de ${MESES[hoy.getMonth()]}.`;
+  document.getElementById('mesAviso').textContent = aviso;
 }
 function cambiarMes(m){ MES = m; dibujarMeses(); cerrarAcciones(); cargarEstado(); }
 
@@ -362,6 +369,13 @@ async function cargarEstado(){
 
 function pintar(r){
   ESTADO = r;
+  if(r.meses && r.meses.length){
+    DIA_LIMITE = r.diaLimite || DIA_LIMITE;
+    const antes = MESES_ABIERTOS.join();
+    MESES_ABIERTOS = r.meses;
+    if(!MESES_ABIERTOS.includes(MES)){ MES = MESES_ABIERTOS[0]; dibujarMeses(); cargarEstado(); return; }
+    if(antes !== MESES_ABIERTOS.join()) dibujarMeses();
+  }
   const e = r.funcionario, s = r.resumen;
   document.getElementById('pNombre').textContent = e.nombre;
   document.getElementById('pEmpresa').textContent = `${e.hotel}${e.sector ? ' · ' + e.sector : ''} · Viático mensual ${plata(e.tope)}`;
