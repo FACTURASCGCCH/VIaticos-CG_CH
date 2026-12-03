@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rendición de Viáticos — Casa Grande y Casa Chica</title>
+<style>
+  :root{
+    --ink:#1f2a33; --paper:#f3f5f6; --card:#ffffff; --line:#d6dde2;
+    --main:#1f5e7a; --main-dark:#164559; --muted:#66737d; --clay:#a3592f;
+    --ok-bg:#e5f1ea; --ok-ink:#2c6142; --warn-bg:#fbe9dd; --warn-ink:#8a4a20; --pend-bg:#eef0f2; --pend-ink:#55616b;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{background:var(--paper); color:var(--ink); font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased;}
+  .app{max-width:600px; margin:0 auto; padding:20px 16px 80px;}
+  header{padding:6px 2px 16px; border-bottom:1px solid var(--line); margin-bottom:18px; display:flex; justify-content:space-between; align-items:flex-end; gap:10px;}
+  header h1{font-size:24px; margin:0 0 3px; font-weight:700;}
+  header p{margin:0; color:var(--muted); font-size:13.5px;}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:14px;}
+  label{display:block; font-size:12.5px; color:var(--muted); margin:14px 0 5px; font-weight:600;}
+  .first{margin-top:0;}
+  input[type=text], input[type=number], input[type=date], input[type=tel]{
+    width:100%; padding:12px; font-size:16px; border-radius:9px; border:1px solid var(--line); background:#fff; color:var(--ink); font-family:inherit;}
+  input:focus{outline:2px solid var(--main); outline-offset:1px; border-color:var(--main);}
+  input[type=file]{display:none;}
+  .row2{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+  .btn{width:100%; padding:13px; border:none; border-radius:10px; font-size:15px; font-weight:700; cursor:pointer; margin-top:16px; font-family:inherit;}
+  .btn-primary{background:var(--main); color:#fff;}
+  .btn-primary:disabled{background:#a9bcc6; cursor:not-allowed;}
+  .btn-secondary{background:transparent; border:1px solid var(--line); color:var(--ink);}
+  .link{border:none; background:none; color:var(--main); text-decoration:underline; cursor:pointer; font-size:13px; padding:0; font-family:inherit;}
+  .sub{font-size:12.5px; color:var(--muted);}
+  .aviso{color:var(--warn-ink); font-weight:600;}
+  .status{display:flex; align-items:center; gap:8px; font-size:13.5px; padding:10px 12px; border-radius:9px; margin-top:12px;}
+  .status.busy{background:#e8edf0; color:var(--muted);} .status.ok{background:var(--ok-bg); color:var(--ok-ink);} .status.warn{background:var(--warn-bg); color:var(--warn-ink);}
+  .spinner{width:14px; height:14px; border:2px solid #ccc; border-top-color:var(--main); border-radius:50%; animation:spin .8s linear infinite; flex:none;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+
+  .pillrow{display:flex; gap:8px;}
+  .pill{flex:1; text-align:center; padding:10px 6px; border-radius:9px; border:1px solid var(--line); cursor:pointer; font-size:13.5px; font-weight:600; background:#fff;}
+  .pill.selected{background:var(--main); border-color:var(--main); color:#fff;}
+
+  .quien{display:flex; justify-content:space-between; align-items:flex-start; gap:10px;}
+  .quien b{font-size:17px;} .quien .sub{margin-top:2px;}
+  .saldo{margin-top:14px;}
+  .saldo .big{font-size:15px; margin-bottom:8px;}
+  .barra{height:12px; border-radius:8px; background:#e3e9ed; overflow:hidden;}
+  .barra div{height:100%; background:var(--main); border-radius:8px; transition:width .4s;}
+  .barra div.over{background:var(--clay);}
+  .cifras{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:12px; text-align:center;}
+  .cifras div{background:#f6f8f9; border-radius:9px; padding:8px 4px;}
+  .cifras .n{font-weight:700; font-size:15px; font-variant-numeric:tabular-nums;}
+  .cifras .t{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.3px;}
+
+  .acciones{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px;}
+  .accion{padding:18px 8px; border-radius:12px; border:1px solid var(--line); background:#fff; cursor:pointer; font-size:14.5px; font-weight:700; color:var(--ink); font-family:inherit; text-align:center;}
+  .accion .i{font-size:26px; display:block; margin-bottom:4px;}
+  .accion .s{display:block; font-size:11.5px; font-weight:500; color:var(--muted); margin-top:2px;}
+  .accion.on{border-color:var(--main); box-shadow:0 0 0 2px var(--main) inset;}
+  .camrow{display:flex; gap:10px;}
+  .btn-cam{flex:1; padding:15px 8px; border-radius:12px; border:1px solid var(--line); background:#f8fafb; cursor:pointer; font-size:14px; font-weight:600; color:var(--ink); font-family:inherit;}
+  .btn-cam-primary{background:var(--main); color:#fff; border-color:var(--main);}
+  #video{width:100%; border-radius:12px; margin-top:12px; background:#000;}
+  .preview{display:flex; gap:12px; align-items:center; margin-top:12px;}
+  .preview img{width:70px; height:70px; object-fit:cover; border-radius:8px; border:1px solid var(--line);}
+
+  .item{display:flex; justify-content:space-between; gap:10px; padding:11px 0; border-bottom:1px solid var(--line);}
+  .item:last-child{border-bottom:none;}
+  .item .imp{font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; text-align:right;}
+  .chip{display:inline-block; font-size:11px; font-weight:700; padding:2px 8px; border-radius:20px; margin-top:3px;}
+  .chip.Pendiente{background:var(--pend-bg); color:var(--pend-ink);}
+  .chip.Aprobado{background:var(--ok-bg); color:var(--ok-ink);}
+  .chip.Rechazado{background:var(--warn-bg); color:var(--warn-ink);}
+  .del{color:var(--clay); cursor:pointer; font-size:12px; font-weight:600; background:none; border:none; padding:0; margin-top:4px;}
+  .tarifa{display:grid; grid-template-columns:1fr auto 1fr auto; gap:8px; align-items:end; margin-top:6px;}
+  .tarifa .x{padding-bottom:12px; color:var(--muted); font-weight:700;}
+  .tarifa .quitar{border:none; background:none; color:var(--clay); font-size:18px; cursor:pointer; padding:0 0 10px;}
+  .total-bol{margin-top:12px; padding:10px 12px; background:#f6f8f9; border-radius:9px; font-size:15px;}
+  .adm-item{border:1px solid var(--line); border-radius:10px; padding:12px; margin-top:10px;}
+  .adm-item .acc{display:flex; gap:12px; margin-top:8px; flex-wrap:wrap;}
+  select{width:100%; padding:12px; font-size:16px; border-radius:9px; border:1px solid var(--line); background:#fff; color:var(--ink); font-family:inherit;}
+  .chip.Activo{background:var(--ok-bg); color:var(--ok-ink);} .chip.Baja{background:var(--warn-bg); color:var(--warn-ink);}
+  .empty{text-align:center; color:var(--muted); padding:18px 8px; font-size:13.5px;}
+  h3{font-size:15px; margin:0 0 4px;}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div><h1>Rendición de Viáticos</h1><p>Boletos y combustible · Casa Grande y Casa Chica</p></div>
+    <button class="link" id="btnSalir" style="display:none;" onclick="salir()">Salir</button>
+  </header>
+
+  <!-- Configuración (solo si la URL no está puesta en el código) -->
+  <div class="card" id="configCard" style="display:none;">
+    <label class="first">URL del Web App de Google Apps Script</label>
+    <input type="text" id="cfgScriptUrl" placeholder="https://script.google.com/macros/s/..../exec">
+    <button class="btn btn-primary" onclick="guardarConfig()">Guardar</button>
+  </div>
+
+  <!-- PASO 1: cédula -->
+  <div class="card" id="ciCard" style="display:none;">
+    <label class="first">Tu documento (cédula, DNI o pasaporte)</label>
+    <input type="text" id="fCI" autocomplete="off" placeholder="1.234.567-8" onkeydown="if(event.key==='Enter') entrar()">
+    <div class="sub" style="margin-top:6px;">Sin puntos ni guion también vale. La primera vez queda guardado en este celular.</div>
+    <button class="btn btn-primary" id="btnEntrar" onclick="entrar()">Entrar</button>
+    <div id="ciStatus"></div>
+  </div>
+
+  <!-- Si tiene viático en los dos hoteles -->
+  <div class="card" id="hotelCard" style="display:none;">
+    <b id="hotelHola"></b>
+    <div class="sub" style="margin-top:4px;">Tenés viático en los dos hoteles. ¿De cuál es lo que vas a rendir?</div>
+    <div class="pillrow" id="hotelRow" style="margin-top:12px;"></div>
+  </div>
+
+  <!-- PASO 2: panel del funcionario -->
+  <div id="panel" style="display:none;">
+    <div class="card">
+      <div class="quien">
+        <div><b id="pNombre"></b><div class="sub" id="pEmpresa"></div></div>
+        <button class="link" id="btnOtroHotel" style="display:none;" onclick="cambiarHotel()">Cambiar hotel</button>
+      </div>
+      <label>Mes que estás rindiendo</label>
+      <div class="pillrow" id="mesRow"></div>
+      <div class="saldo" id="saldo"></div>
+    </div>
+
+    <div class="acciones">
+      <button class="accion" id="aBol" onclick="abrir('bol')"><span class="i">🚌</span>Boletos<span class="s">el total del mes</span></button>
+      <button class="accion" id="aComb" onclick="abrir('comb')"><span class="i">⛽</span>Factura de combustible<span class="s">una por una, con foto</span></button>
+    </div>
+
+    <!-- Boletos -->
+    <div class="card" id="bolCard" style="display:none;">
+      <h3>🚌 Boletos de ómnibus del mes</h3>
+      <div class="sub">Cargá todos los boletos del mes juntos: cuántos boletos y el precio de cada uno. Si tenés boletos de distinto precio, agregá otra línea. Los boletos en papel los entregás juntos en la oficina.</div>
+      <div id="tarifas"></div>
+      <button class="link" style="margin-top:8px;" onclick="agregarTarifa()">+ Agregar boletos de otro precio</button>
+      <div class="total-bol">Total de boletos: <b id="bTotal">$ 0</b></div>
+      <label>Foto de los boletos (opcional)</label>
+      <button class="btn-cam" style="width:100%;" onclick="document.getElementById('bFoto').click()">📎 Adjuntar foto</button>
+      <input type="file" id="bFoto" accept="image/*">
+      <div id="bFotoInfo" class="sub" style="margin-top:4px;"></div>
+      <label>Comentario (opcional)</label>
+      <input type="text" id="bComent" placeholder="Ej: Maldonado – Punta del Este, ida y vuelta">
+      <button class="btn btn-primary" id="btnBol" onclick="guardarBoletos()">Guardar boletos</button>
+      <button class="btn btn-secondary" onclick="cerrarAcciones()">Cancelar</button>
+    </div>
+
+    <!-- Combustible -->
+    <div class="card" id="combCard" style="display:none;">
+      <h3>⛽ Factura de estación de servicio</h3>
+      <div class="sub">Sacale una foto a la factura entera, bien derecha y con buena luz. Si tiene código QR, que se vea.</div>
+      <div class="camrow" style="margin-top:12px;">
+        <button class="btn-cam" onclick="abrirCamara()">📷 Usar cámara</button>
+        <button class="btn-cam" onclick="document.getElementById('fileInput').click()">🖼️ Elegir imagen</button>
+      </div>
+      <div id="camaraWrap" style="display:none;">
+        <video id="video" autoplay playsinline></video>
+        <div class="camrow" style="margin-top:8px;">
+          <button class="btn-cam btn-cam-primary" onclick="capturarFoto()">Capturar</button>
+          <button class="btn-cam" onclick="cerrarCamara()">Cancelar</button>
+        </div>
+      </div>
+      <canvas id="canvas" style="display:none;"></canvas>
+      <input type="file" id="fileInput" accept="image/*">
+      <div id="previewWrap"></div>
+      <div id="statusWrap"></div>
+
+      <div id="formComb" style="display:none;">
+        <label>Estación / emisor</label>
+        <input type="text" id="cEmisor" placeholder="Ej: ANCAP Ruta 10">
+        <div class="row2">
+          <div><label>RUT de la estación</label><input type="text" id="cRut" inputmode="numeric" onchange="revisarRut()"></div>
+          <div><label>N° de factura</label><input type="text" id="cNumero"></div>
+        </div>
+        <div id="rutHint" class="sub" style="margin-top:4px;"></div>
+        <div class="row2">
+          <div><label>Fecha</label><input type="date" id="cFecha" onchange="revisarFecha()"></div>
+          <div><label>Importe total $</label><input type="number" step="0.01" id="cImporte" inputmode="decimal"></div>
+        </div>
+        <div id="fechaHint" class="sub" style="margin-top:4px;"></div>
+        <label>Comentario (opcional)</label>
+        <input type="text" id="cComent" placeholder="Ej: Nafta, viaje a Montevideo">
+        <button class="btn btn-primary" id="btnComb" onclick="guardarFactura()">Guardar factura</button>
+        <button class="btn btn-secondary" onclick="cerrarAcciones()">Cancelar</button>
+      </div>
+    </div>
+
+    <div id="msg"></div>
+
+    <div class="card">
+      <h3 id="listaTit">Mis comprobantes</h3>
+      <div id="lista"></div>
+    </div>
+    <div class="sub" style="text-align:center;">Recordá: los comprobantes en papel tienen que llegar a la oficina. Sin el original, administración puede no aprobarlo.</div>
+  </div>
+
+  <!-- ===== ADMINISTRACIÓN: alta y baja de funcionarios (con PIN) ===== -->
+  <div id="admin" style="display:none;">
+    <div class="card" id="admPinCard">
+      <h3>Administración</h3>
+      <label>PIN de administración</label>
+      <input type="password" id="admPin" inputmode="numeric" onkeydown="if(event.key==='Enter') admEntrar()">
+      <button class="btn btn-primary" onclick="admEntrar()">Entrar</button>
+      <button class="btn btn-secondary" onclick="admCerrar()">Volver</button>
+    </div>
+    <div id="admPanel" style="display:none;">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;"><h3>Funcionarios con viático</h3><button class="link" onclick="admSalir()">Salir</button></div>
+        <label>Buscar por documento o nombre</label>
+        <input type="text" id="admQ" placeholder="Ej: 53646910 o Facundo" onkeydown="if(event.key==='Enter') admBuscar()">
+        <button class="btn btn-primary" onclick="admBuscar()">Buscar</button>
+        <button class="btn btn-secondary" onclick="admForm({})">➕ Dar de alta un funcionario nuevo</button>
+        <div id="admRes"></div>
+      </div>
+      <div class="card" id="admFormCard" style="display:none;">
+        <h3 id="admFormTit">Alta de funcionario</h3>
+        <div class="row2">
+          <div><label>Documento</label><input type="text" id="aDoc" onchange="admCompletarDesdeBase()"></div>
+          <div><label>Tipo</label><select id="aTipo"><option>CI</option><option>DNI</option><option>PASAPORTE</option></select></div>
+        </div>
+        <div id="aBaseHint" class="sub" style="margin-top:4px;"></div>
+        <label>Nombre</label><input type="text" id="aNombre">
+        <div class="row2">
+          <div><label>Hotel</label><select id="aHotel" onchange="admSectores()"><option>Casa Grande</option><option>Casa Chica</option></select></div>
+          <div><label>Sector</label><select id="aSector"></select></div>
+        </div>
+        <div class="row2">
+          <div><label>Tope mensual $</label><input type="number" id="aTope" value="7000" inputmode="numeric"></div>
+          <div><label>¿Completar con excedentes?</label><select id="aCompletar"><option value="">No</option><option value="1">Si (siempre cobra el total)</option></select></div>
+        </div>
+        <div class="row2">
+          <div><label>Banco</label><input type="text" id="aBanco" list="bancosList"></div>
+          <div><label>Cuenta</label><input type="text" id="aCuenta"></div>
+        </div>
+        <datalist id="bancosList"><option>BROU</option><option>Itaú</option><option>Santander</option><option>Scotia</option><option>Mi dinero</option><option>PREX</option><option>OCA Blue</option></datalist>
+        <label>Observación (opcional)</label><input type="text" id="aObs">
+        <button class="btn btn-primary" id="btnAdm" onclick="admGuardar()">Guardar</button>
+        <button class="btn btn-secondary" onclick="document.getElementById('admFormCard').style.display='none'">Cancelar</button>
+      </div>
+    </div>
+  </div>
+  <div style="text-align:center; margin-top:26px;"><button class="link" id="lnkAdmin" onclick="admAbrir()">⚙️ Administración</button></div>
+</div>
+
+<script>
+// ⬇️ Pegá acá la URL /exec del script antes de subir la página a GitHub (así los funcionarios no configuran nada)
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwGdMCmcggNVM8LkO9AlagAmjBRZBe-3b_0UZQbptzjk3d7kxddauo4TYSzWasmbB9cMA/exec';
+const RUTS_PROPIOS = ['218100680017','219388110019'];   // Fideicomiso (CG) y MJA SAS (CC)
+const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','setiembre','octubre','noviembre','diciembre'];
+
+// ---------- utilidades ----------
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function plata(n){ return '$ ' +Number(n||0).toLocaleString('es-UY',{minimumFractionDigits:0, maximumFractionDigits:2}); }
+function ls(k, v){ try{ if(v === undefined) return localStorage.getItem(k) || ''; if(v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }catch(e){ return ''; } }
+function urlValida(u){ return /^https:\/\/script\.google\.com\/(a\/[^\/\s]+\/)?macros\/s\/[A-Za-z0-9_\-]+\/exec$/.test(u||''); }
+function getUrl(){ return urlValida(SCRIPT_URL) ? SCRIPT_URL : ls('script_url_viaticos'); }
+async function leerJSON(resp){
+  const t = await resp.text();
+  try{ return JSON.parse(t); }catch(e){ throw new Error('El servidor no respondió bien. Probá de nuevo en un rato.'); }
+}
+async function get(params){ return leerJSON(await fetch(getUrl() + '?' + new URLSearchParams(params))); }
+async function post(body){ return leerJSON(await fetch(getUrl(), { method:'POST', body: JSON.stringify(body) })); }
+function soloDig(s){ return String(s||'').replace(/\D/g,''); }
+function rut12(s){ const d = soloDig(s); return (d.length >= 9 && d.length <= 12) ? d.padStart(12,'0') : d; }
+function rutValido(r){
+  if(!/^\d{12}$/.test(r)) return false;
+  const w=[4,3,2,9,8,7,6,5,4,3,2]; let s=0; for(let i=0;i<11;i++) s += w[i]*+r[i];
+  let dv = 11-(s%11); if(dv===11) dv=0; if(dv===10) return false; return dv === +r[11];
+}
+// Cédula uruguaya: 7 u 8 dígitos, el último es de control
+function ciValida(ci){
+  const d = soloDig(ci); if(d.length < 7 || d.length > 8) return false;
+  const p = d.padStart(8,'0'), w=[2,9,8,7,6,3,4]; let s=0;
+  for(let i=0;i<7;i++) s += w[i]*+p[i];
+  return (10 - s%10) % 10 === +p[7];
+}
+function mesStr(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); }
+function mesNombre(m){ const [a,n] = m.split('-'); return MESES[+n-1] + ' ' + a; }
+
+// ---------- configuración ----------
+function guardarConfig(){
+  const u = document.getElementById('cfgScriptUrl').value.replace(/\s+/g,'');
+  if(!urlValida(u)){ alert('La URL tiene que empezar con https://script.google.com/macros/s/ y terminar en /exec.'); return; }
+  ls('script_url_viaticos', u); document.getElementById('configCard').style.display='none'; inicio();
+}
+
+// ---------- mes ----------
+const hoy = new Date();
+const MES_ACT = mesStr(hoy);
+const MES_ANT = mesStr(new Date(hoy.getFullYear(), hoy.getMonth()-1, 1));
+let MES = hoy.getDate() <= 10 ? MES_ANT : MES_ACT;     // los primeros 10 días se rinde el mes anterior
+function dibujarMeses(){
+  document.getElementById('mesRow').innerHTML = [MES_ANT, MES_ACT].map(m =>
+    `<div class="pill ${m===MES?'selected':''}" onclick="cambiarMes('${m}')">${esc(mesNombre(m))}</div>`).join('');
+}
+function cambiarMes(m){ MES = m; dibujarMeses(); cerrarAcciones(); cargarEstado(); }
+
+// ---------- entrar con documento ----------
+let DOC = '', HOTEL = '', ESTADO = null;
+function normDoc(s){ const t = String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,''); return /^\d+$/.test(t) ? t.replace(/^0+/,'') : t; }
+function ocultarTodo(){ ['ciCard','hotelCard','panel','admin'].forEach(id=>document.getElementById(id).style.display='none'); }
+function inicio(){
+  if(!getUrl()){ document.getElementById('configCard').style.display='block'; return; }
+  DOC = ls('doc_viaticos'); HOTEL = ls('hotel_viaticos');
+  ocultarTodo();
+  if(DOC) mostrarPanel(); else document.getElementById('ciCard').style.display='block';
+}
+async function entrar(){
+  const doc = normDoc(document.getElementById('fCI').value);
+  const st = document.getElementById('ciStatus');
+  if(!doc) return;
+  if(/^\d{7,8}$/.test(doc) && !ciValida(doc) && !confirm('Si es una cédula uruguaya, no parece correcta (revisá el dígito después del guion).\n\n¿Probar igual?')) return;
+  const b = document.getElementById('btnEntrar'); b.disabled = true;
+  st.innerHTML = `<div class="status busy"><div class="spinner"></div> Buscando...</div>`;
+  try{
+    const r = await get({ accion:'funcionario', doc, hotel:'', mes: MES });
+    if(!r.ok) throw new Error(r.error);
+    DOC = doc; ls('doc_viaticos', doc); st.innerHTML = '';
+    document.getElementById('ciCard').style.display='none';
+    if(r.elegirHotel) elegirHotel(r); else { HOTEL = r.funcionario.hotel; ls('hotel_viaticos', HOTEL); mostrarPanel(r); }
+  }catch(e){ st.innerHTML = `<div class="status warn">${esc(e.message)}</div>`; }
+  b.disabled = false;
+}
+function elegirHotel(r){
+  ocultarTodo();
+  document.getElementById('hotelHola').textContent = 'Hola, ' + r.nombre;
+  document.getElementById('hotelRow').innerHTML = r.elegirHotel.map(h=>`<div class="pill" onclick="usarHotel('${esc(h)}')">${esc(h)}</div>`).join('');
+  document.getElementById('hotelCard').style.display='block';
+  document.getElementById('btnSalir').style.display='inline';
+}
+function usarHotel(h){ HOTEL = h; ls('hotel_viaticos', h); document.getElementById('hotelCard').style.display='none'; mostrarPanel(); }
+function cambiarHotel(){ cerrarAcciones(); elegirHotel({ nombre: ESTADO?.funcionario?.nombre || '', elegirHotel: ESTADO?.hoteles || [] }); }
+function salir(){
+  if(!confirm('¿Salir? La próxima vez vas a tener que poner el documento de nuevo.')) return;
+  ls('doc_viaticos', null); ls('hotel_viaticos', null); DOC = ''; HOTEL = ''; ESTADO = null;
+  ocultarTodo(); cerrarAcciones();
+  document.getElementById('btnSalir').style.display='none';
+  document.getElementById('fCI').value='';
+  document.getElementById('ciCard').style.display='block';
+}
+function mostrarPanel(datos){
+  document.getElementById('panel').style.display='block';
+  document.getElementById('btnSalir').style.display='inline';
+  dibujarMeses();
+  if(datos) pintar(datos); else cargarEstado();
+}
+async function cargarEstado(){
+  document.getElementById('saldo').innerHTML = `<div class="status busy"><div class="spinner"></div> Cargando...</div>`;
+  try{
+    const r = await get({ accion:'funcionario', doc: DOC, hotel: HOTEL, mes: MES });
+    if(!r.ok){ document.getElementById('saldo').innerHTML = `<div class="status warn">${esc(r.error)}</div>`; document.getElementById('lista').innerHTML=''; return; }
+    if(r.elegirHotel){ elegirHotel(r); return; }
+    HOTEL = r.funcionario.hotel; ls('hotel_viaticos', HOTEL);
+    pintar(r);
+  }catch(e){ document.getElementById('saldo').innerHTML = `<div class="status warn">No se pudo conectar: ${esc(e.message)}</div>`; }
+}
+
+function pintar(r){
+  ESTADO = r;
+  const e = r.funcionario, s = r.resumen;
+  document.getElementById('pNombre').textContent = e.nombre;
+  document.getElementById('pEmpresa').textContent = `${e.hotel}${e.sector ? ' · ' + e.sector : ''} · Viático mensual ${plata(e.tope)}`;
+  document.getElementById('btnOtroHotel').style.display = (r.hoteles||[]).length > 1 ? 'inline' : 'none';
+  const pct = s.topeMes > 0 ? Math.min(100, s.rendido / s.topeMes * 100) : 100;
+  const pasado = s.rendido > s.topeMes;
+  let html = `<div class="big">Rendiste <b>${plata(s.rendido)}</b> de <b>${plata(s.topeMes)}</b>${pasado ? '' : ` · te quedan <b>${plata(s.queda)}</b>`}</div>
+    <div class="barra"><div class="${pasado?'over':''}" style="width:${pct}%"></div></div>`;
+  if(pasado) html += `<div class="status warn">Pasaste el tope del mes por ${plata(s.rendido - s.topeMes)}. Lo que pase del tope no se reintegra.</div>`;
+  if(s.dias) html += `<div class="status warn">Este mes tenés ${s.dias} día(s) no trabajado(s): se descuentan ${plata(s.descuento)} (${plata(s.tope)} ÷ 30 × ${s.dias}).</div>`;
+  html += `<div class="cifras">
+      <div><div class="n">${plata(s.boletos)}</div><div class="t">Boletos</div></div>
+      <div><div class="n">${plata(s.facturas)}</div><div class="t">Combustible</div></div>
+      <div><div class="n">${plata(s.aprobado)}</div><div class="t">Aprobado</div></div></div>`;
+  document.getElementById('saldo').innerHTML = html;
+  pintarLista(r.comprobantes || []);
+}
+
+function pintarLista(cs){
+  document.getElementById('listaTit').textContent = `Mis comprobantes de ${mesNombre(MES)}`;
+  const el = document.getElementById('lista');
+  if(!cs.length){ el.innerHTML = `<div class="empty">Todavía no cargaste nada para ${esc(mesNombre(MES))}.</div>`; return; }
+  el.innerHTML = cs.map(c=>{
+    const est = c.estado || 'Pendiente', clase = /^Aprobado/.test(est) ? 'Aprobado' : est;
+    const titulo = c.tipo === 'Boletos' ? '🚌 Boletos' : `⛽ ${esc(c.emisor || 'Combustible')}`;
+    const det = c.tipo === 'Boletos' ? esc(c.detalle || 'Total del mes') : `${c.fecha ? esc(c.fecha.split('-').reverse().join('/')) : ''}${c.numero ? ' · N° '+esc(c.numero) : ''}`;
+    const ap = (clase==='Aprobado' && c.aprobado !== null && Number(c.aprobado) !== Number(c.importe)) ? `<div class="sub">Aprobado: ${plata(c.aprobado)}</div>` : '';
+    return `<div class="item"><div><div><b>${titulo}</b></div><div class="sub">${det}</div>
+        <span class="chip ${esc(clase)}">${esc(est)}</span>${c.motivo ? ` <span class="sub">${esc(c.motivo)}</span>` : ''}</div>
+      <div class="imp">${plata(c.importe)}${ap}${est==='Pendiente' ? `<br><button class="del" onclick="borrar('${esc(c.id)}')">Borrar</button>` : ''}</div></div>`;
+  }).join('');
+}
+async function borrar(id){
+  if(!confirm('¿Borrar este comprobante?')) return;
+  try{ const r = await post({ accion:'borrar', doc: DOC, hotel: HOTEL, id }); if(!r.ok) alert(r.error); }catch(e){ alert(e.message); }
+  cargarEstado();
+}
+
+// ---------- acciones ----------
+function abrir(q){
+  document.getElementById('msg').innerHTML = '';
+  document.getElementById('bolCard').style.display = q==='bol' ? 'block':'none';
+  document.getElementById('combCard').style.display = q==='comb' ? 'block':'none';
+  document.getElementById('aBol').classList.toggle('on', q==='bol');
+  document.getElementById('aComb').classList.toggle('on', q==='comb');
+  if(q==='bol' && !document.querySelector('#tarifas .tarifa')) agregarTarifa();
+}
+function cerrarAcciones(){
+  ['bolCard','combCard'].forEach(id=>document.getElementById(id).style.display='none');
+  ['aBol','aComb'].forEach(id=>document.getElementById(id).classList.remove('on'));
+  cerrarCamara(); resetComb();
+  document.getElementById('tarifas').innerHTML = ''; calcBoletos();
+  document.getElementById('bComent').value='';
+  document.getElementById('bFoto').value=''; bolFoto = null; document.getElementById('bFotoInfo').textContent='';
+}
+function ok(txt){
+  document.getElementById('msg').innerHTML = `<div class="status ok">✓ ${txt}</div>`;
+  window.scrollTo({ top:0, behavior:'smooth' });
+}
+
+// ---------- boletos: cantidad × precio, en una o varias líneas ----------
+let bolFoto = null;
+function agregarTarifa(){
+  const d = document.createElement('div'); d.className = 'tarifa';
+  d.innerHTML = `<div><label>Cantidad</label><input type="number" step="1" min="0" class="tCant" inputmode="numeric" placeholder="Ej: 37" oninput="calcBoletos()"></div>
+    <div class="x">×</div>
+    <div><label>Precio del boleto $</label><input type="number" step="0.01" min="0" class="tPrecio" inputmode="decimal" placeholder="Ej: 129" oninput="calcBoletos()"></div>
+    <button class="quitar" title="Quitar" onclick="this.parentNode.remove(); calcBoletos()">✕</button>`;
+  document.getElementById('tarifas').appendChild(d);
+}
+function lineasBoletos(){
+  return [...document.querySelectorAll('#tarifas .tarifa')].map(t=>({ cant: parseFloat(t.querySelector('.tCant').value)||0, precio: parseFloat(t.querySelector('.tPrecio').value)||0 }))
+    .filter(l=>l.cant>0 && l.precio>0);
+}
+function calcBoletos(){
+  const tot = lineasBoletos().reduce((s,l)=>s + l.cant*l.precio, 0);
+  document.getElementById('bTotal').textContent = plata(Math.round(tot*100)/100);
+  return Math.round(tot*100)/100;
+}
+document.getElementById('bFoto').addEventListener('change', async e=>{
+  const f = e.target.files[0]; if(!f){ bolFoto = null; return; }
+  bolFoto = (await resizeImage(f, 1280)).base64;
+  document.getElementById('bFotoInfo').textContent = '📎 ' + (f.name || 'Foto adjunta');
+});
+async function guardarBoletos(){
+  const importe = calcBoletos(), lineas = lineasBoletos();
+  if(!importe){ alert('Poné cuántos boletos y el precio de cada uno.'); return; }
+  const detalle = lineas.map(l=>`${l.cant}×${l.precio}`).join(' + ');
+  const b = document.getElementById('btnBol'); b.disabled = true; b.textContent = 'Guardando...';
+  const registro = { id:'b'+Date.now()+Math.floor(Math.random()*1000), doc: DOC, hotel: HOTEL, mes: MES, importe, detalle,
+    comentario: document.getElementById('bComent').value.trim(), foto: bolFoto };
+  try{
+    let r = await post({ accion:'boletos', registro });
+    if(!r.ok && r.yaHay){
+      if(!confirm(`Ya habías cargado boletos de ${mesNombre(MES)} por ${plata(r.importe)}.\n\n¿Reemplazar por el total nuevo de ${plata(importe)}?\n(Cargá siempre TODOS los boletos del mes.)`)){ b.disabled=false; b.textContent='Guardar boletos'; return; }
+      r = await post({ accion:'boletos', registro, reemplazar:true });
+    }
+    if(!r.ok) throw new Error(r.error);
+    cerrarAcciones(); ok(`Boletos de ${esc(mesNombre(MES))} guardados: ${plata(importe)} (${esc(detalle)}). Entregá los boletos en papel en la oficina.`);
+    cargarEstado();
+  }catch(e){ alert('No se pudo guardar: ' + e.message); }
+  b.disabled = false; b.textContent = 'Guardar boletos';
+}
+
+// ---------- combustible: foto ----------
+let fotoComb = null, cameraStream = null;
+async function abrirCamara(){
+  try{
+    cameraStream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'environment' } });
+    document.getElementById('video').srcObject = cameraStream;
+    document.getElementById('camaraWrap').style.display = 'block';
+  }catch(err){ alert('No se pudo abrir la cámara. Sacá la foto con la app Cámara y usá "Elegir imagen".'); }
+}
+function cerrarCamara(){
+  document.getElementById('camaraWrap').style.display = 'none';
+  if(cameraStream){ cameraStream.getTracks().forEach(t=>t.stop()); cameraStream = null; }
+}
+async function capturarFoto(){
+  const video = document.getElementById('video'), canvas = document.getElementById('canvas');
+  let w = video.videoWidth, h = video.videoHeight; const max = 1280;
+  if(w > h && w > max){ h = Math.round(h*max/w); w = max; } else if(h > max){ w = Math.round(w*max/h); h = max; }
+  canvas.width = w; canvas.height = h; canvas.getContext('2d').drawImage(video,0,0,w,h);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+  const completa = document.createElement('canvas');
+  completa.width = video.videoWidth; completa.height = video.videoHeight;
+  completa.getContext('2d').drawImage(video, 0, 0);
+  cerrarCamara();
+  await procesarImagen(dataUrl.split(',')[1], 'Foto tomada con cámara', completa);
+}
+document.getElementById('fileInput').addEventListener('change', async e=>{
+  const file = e.target.files[0]; if(!file) return;
+  const r = await resizeImage(file, 1280);
+  await procesarImagen(r.base64, file.name || 'Foto elegida', file);
+});
+function resizeImage(file, max){
+  return new Promise((resolve,reject)=>{
+    const img = new Image(), reader = new FileReader();
+    reader.onload = e=>{ img.src = e.target.result; }; reader.onerror = reject;
+    img.onload = ()=>{
+      let w=img.width, h=img.height;
+      if(w > h && w > max){ h = Math.round(h*max/w); w = max; } else if(h > max){ w = Math.round(w*max/h); h = max; }
+      const c = document.createElement('canvas'); c.width=w; c.height=h; c.getContext('2d').drawImage(img,0,0,w,h);
+      resolve({ base64: c.toDataURL('image/jpeg',0.65).split(',')[1] });
+    };
+    img.onerror = reject; reader.readAsDataURL(file);
+  });
+}
+
+// ---- Código QR de DGI (e-Factura / e-Ticket) ----
+const CFE = { '101':'e-Ticket', '111':'e-Factura', '102':'e-Ticket NC', '112':'e-Factura NC' };
+let leidoComb = {};
+function parsearQRDGI(txt){
+  const m = String(txt || '').match(/consultaQR\/cfe\?(.+)$/i);
+  if(!m) return null;
+  let s = m[1].trim(); try{ s = decodeURIComponent(s); }catch(e){}
+  const p = s.split(',').map(x=>x.trim());
+  if(p.length < 6) return null;
+  const f = (p[5] || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return { rut: soloDig(p[0]), tipoCFE: p[1], serie: p[2], numero: soloDig(p[3]), total: parseFloat(p[4]),
+    fecha: f ? `${f[3]}-${f[2].padStart(2,'0')}-${f[1].padStart(2,'0')}` : '' };
+}
+function cargarImagenQR(fuente){
+  return new Promise((resolve, reject)=>{
+    if(fuente instanceof HTMLCanvasElement){ resolve(fuente); return; }
+    const img = new Image(); img.onload = ()=>resolve(img); img.onerror = reject;
+    img.src = fuente instanceof Blob ? URL.createObjectURL(fuente) : fuente;
+  });
+}
+async function decodificarRecorte(img, sx, sy, sw, sh, max){
+  const k = Math.min(1, max / Math.max(sw, sh));
+  const c = document.createElement('canvas'); c.width = Math.round(sw*k); c.height = Math.round(sh*k);
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  if('BarcodeDetector' in window){
+    try{ const r = await new BarcodeDetector({ formats:['qr_code'] }).detect(c);
+      if(r && r.length) return r.map(x=>x.rawValue).find(v=>/consultaQR/i.test(v)) || r[0].rawValue; }catch(e){}
+  }
+  if(typeof jsQR === 'function'){
+    const d = ctx.getImageData(0, 0, c.width, c.height);
+    const r = jsQR(d.data, d.width, d.height, { inversionAttempts:'attemptBoth' });
+    if(r && r.data) return r.data;
+  }
+  return null;
+}
+async function buscarQR(fuente){
+  try{
+    const img = await cargarImagenQR(fuente);
+    const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+    // los tickets de estación son largos y angostos: probar entera, mitad de abajo y tercio de abajo
+    const intentos = [[0,0,W,H,1600],[0,H*0.45,W,H*0.55,1800],[0,H*0.66,W,H*0.34,1400],[0,0,W,H*0.5,1400]];
+    for(const [x,y,w,h,mx] of intentos){
+      const t = await decodificarRecorte(img, x, y, w, h, mx);
+      const q = t && parsearQRDGI(t); if(q) return q;
+    }
+  }catch(e){ console.warn('QR', e); }
+  return null;
+}
+
+async function procesarImagen(base64, nombre, fuenteQR){
+  fotoComb = base64;
+  document.getElementById('previewWrap').innerHTML = `<div class="preview"><img src="data:image/jpeg;base64,${base64}"><div class="sub">${esc(nombre)}</div></div>`;
+  const st = document.getElementById('statusWrap');
+  st.innerHTML = `<div class="status busy"><div class="spinner"></div> Leyendo la factura...</div>`;
+  document.getElementById('formComb').style.display = 'none';
+  let data = {}, qr = null, err = null;
+  const qrP = buscarQR(fuenteQR || ('data:image/jpeg;base64,' + base64));
+  try{ const r = await post({ accion:'leer', foto: base64 }); if(!r.ok) throw new Error(r.error); data = r.datos || {}; }catch(e){ err = e; }
+  qr = await qrP;
+  if(qr){
+    if(qr.rut) data.rut = qr.rut; if(qr.numero) data.numero = qr.numero; if(qr.fecha) data.fecha = qr.fecha;
+    if(qr.serie) data.serie = qr.serie; if(CFE[qr.tipoCFE]) data.tipo_documento = CFE[qr.tipoCFE];
+    if(!isNaN(qr.total)) data.importe_total = Math.abs(qr.total);
+  }
+  leidoComb = { tipoDoc: data.tipo_documento || '', serie: data.serie || '' };
+  document.getElementById('cEmisor').value = data.emisor || '';
+  document.getElementById('cRut').value = data.rut ? rut12(data.rut) : '';
+  document.getElementById('cNumero').value = data.numero || '';
+  document.getElementById('cFecha').value = data.fecha || '';
+  document.getElementById('cImporte').value = data.importe_total ? Math.abs(Number(data.importe_total)) : '';
+  document.getElementById('cComent').value = data.producto || '';
+  if(err && !qr) st.innerHTML = `<div class="status warn">No se pudo leer automáticamente. Completá los datos a mano mirando la factura.</div>`;
+  else {
+    st.innerHTML = `<div class="status ok">✓ Datos leídos. Revisalos contra la factura antes de guardar.</div>`;
+    if(qr) st.insertAdjacentHTML('beforeend', `<div class="status ok" style="margin-top:6px;">🔳 Código QR de DGI leído: RUT, N°, fecha e importe son exactos.</div>`);
+    if(data.es_combustible === false) st.insertAdjacentHTML('beforeend', `<div class="status warn" style="margin-top:6px;">Ojo: parece que este comprobante no es de combustible. Los viáticos son boletos y combustible.</div>`);
+  }
+  revisarRut(); revisarFecha();
+  document.getElementById('formComb').style.display = 'block';
+}
+function resetComb(){
+  fotoComb = null;
+  ['previewWrap','statusWrap','rutHint','fechaHint'].forEach(id=>document.getElementById(id).innerHTML='');
+  document.getElementById('formComb').style.display='none';
+  document.getElementById('fileInput').value='';
+}
+function revisarRut(){
+  const r = rut12(document.getElementById('cRut').value), el = document.getElementById('rutHint');
+  if(!r){ el.innerHTML=''; return; }
+  if(RUTS_PROPIOS.includes(r)) el.innerHTML = '<span class="aviso">⚠️ Ese es el RUT de una empresa del grupo (el cliente). Poné el RUT de la estación, el que está arriba en la factura.</span>';
+  else if(!rutValido(r)) el.innerHTML = '<span class="aviso">⚠️ El RUT no parece válido. Revisalo contra la factura.</span>';
+  else el.innerHTML = '';
+}
+function avisoFecha(v){
+  if(!v) return '';
+  if(v.slice(0,7) !== MES) return `La fecha de la factura no es de ${mesNombre(MES)}, que es el mes que estás rindiendo.`;
+  if(new Date(v+'T12:00:00') > new Date(Date.now() + 86400000)) return 'La fecha de la factura es posterior a hoy.';
+  return '';
+}
+function revisarFecha(){
+  const m = avisoFecha(document.getElementById('cFecha').value);
+  document.getElementById('fechaHint').innerHTML = m ? `<span class="aviso">⚠️ ${esc(m)} Revisá la fecha o cambiá el mes arriba.</span>` : '';
+}
+async function guardarFactura(){
+  const importe = parseFloat(document.getElementById('cImporte').value);
+  const fecha = document.getElementById('cFecha').value;
+  if(!importe || importe <= 0){ alert('Falta el importe.'); return; }
+  if(!fecha){ alert('Falta la fecha.'); return; }
+  if(!fotoComb){ alert('Falta la foto de la factura.'); return; }
+  const af = avisoFecha(fecha);
+  if(af && !confirm(af + '\n\n¿Guardar igual?')) return;
+  const rut = rut12(document.getElementById('cRut').value);
+  if(RUTS_PROPIOS.includes(rut) && !confirm('El RUT es el de una empresa del grupo, no el de la estación.\n\n¿Guardar igual?')) return;
+  const s = ESTADO?.resumen;
+  if(s && s.rendido + importe > s.topeMes && !confirm(`Con esta factura pasás el tope de ${plata(s.topeMes)}.\nLo que pase del tope no se reintegra.\n\n¿Guardar igual?`)) return;
+  const b = document.getElementById('btnComb'); b.disabled = true; b.textContent = 'Guardando...';
+  const registro = { id:'c'+Date.now()+Math.floor(Math.random()*1000), doc: DOC, hotel: HOTEL, mes: MES, fecha, importe, rut, tipoDoc: /factura/i.test(leidoComb.tipoDoc||'') ? 'e-Factura' : 'e-Ticket', serie: leidoComb.serie || '',
+    emisor: document.getElementById('cEmisor').value.trim(), numero: document.getElementById('cNumero').value.trim(),
+    comentario: document.getElementById('cComent').value.trim(), foto: fotoComb };
+  try{
+    let r = await post({ accion:'factura', registro });
+    if(!r.ok && r.duplicado){
+      const d = r.detalle || {};
+      const quien = d.mismo ? 'Vos ya cargaste esta factura' : `Esta factura ya la cargó ${d.nombre} (${d.hotel})`;
+      if(!confirm(`⚠️ ${quien} (${mesNombre(d.mes || MES)}, ${plata(d.importe)}).\n\nNo la cargues dos veces. ¿Es otra factura distinta y querés guardarla igual?`)){ b.disabled=false; b.textContent='Guardar factura'; return; }
+      r = await post({ accion:'factura', registro, forzar:true });
+    }
+    if(!r.ok) throw new Error(r.error);
+    cerrarAcciones(); ok(`Factura guardada: ${plata(importe)}. Guardá el papel y entregalo en la oficina.`);
+    cargarEstado();
+  }catch(e){ alert('No se pudo guardar: ' + e.message); }
+  b.disabled = false; b.textContent = 'Guardar factura';
+}
+
+// ---------- administración: alta y baja de funcionarios ----------
+const SECTORES = { 'Casa Grande':['Hotel','Despensa'], 'Casa Chica':['Hotel','Curado'] };
+let admPin = '', admBase = [], admEditando = null;
+function admAbrir(){ ocultarTodo(); cerrarAcciones(); document.getElementById('btnSalir').style.display='none'; document.getElementById('admin').style.display='block'; document.getElementById('lnkAdmin').style.display='none';
+  const ok = !!admPin; document.getElementById('admPinCard').style.display = ok?'none':'block'; document.getElementById('admPanel').style.display = ok?'block':'none'; window.scrollTo({top:0}); }
+function admCerrar(){ document.getElementById('admin').style.display='none'; document.getElementById('lnkAdmin').style.display='inline'; inicio(); }
+function admSalir(){ admPin=''; admCerrar(); }
+async function admEntrar(){
+  const pin = document.getElementById('admPin').value.trim(); if(!pin) return;
+  try{ const r = await get({ accion:'pin', pin }); if(!r.ok){ alert('PIN incorrecto.'); return; }
+    admPin = pin; document.getElementById('admPin').value=''; admAbrir(); }catch(e){ alert(e.message); }
+}
+async function admPost(body){
+  const r = await post(Object.assign({ pin: admPin }, body));
+  if(!r.ok && r.pin){ admPin=''; admAbrir(); }
+  if(!r.ok) throw new Error(r.error || 'Error');
+  return r;
+}
+async function admBuscar(){
+  const q = document.getElementById('admQ').value.trim(); if(!q) return;
+  const el = document.getElementById('admRes'); el.innerHTML = `<div class="status busy"><div class="spinner"></div> Buscando...</div>`;
+  try{
+    const r = await admPost({ accion:'admBuscar', q });
+    admBase = r.base || [];
+    let html = '';
+    (r.funcionarios||[]).forEach((f,i)=>{
+      html += `<div class="adm-item"><b>${esc(f.nombre)}</b> <span class="chip ${esc(f.estado)}">${esc(f.estado)}</span>
+        <div class="sub">${esc(f.tipo)} ${esc(f.doc)} · ${esc(f.hotel)} · ${esc(f.sector)} · Tope ${plata(f.tope)}${f.completar?' · completa con excedentes':''}</div>
+        <div class="sub">${esc(f.banco)} ${esc(f.cuenta)}</div>
+        <div class="acc"><button class="link" onclick='admForm(${JSON.stringify(f).replace(/'/g,"&#39;")})'>✏️ Modificar</button>
+        ${f.estado==='Baja' ? `<button class="link" onclick="admEstado('${esc(f.doc)}','${esc(f.hotel)}','Activo')">↩️ Dar de alta de nuevo</button>`
+                            : `<button class="link" style="color:var(--clay)" onclick="admEstado('${esc(f.doc)}','${esc(f.hotel)}','Baja')">⛔ Dar de baja</button>`}</div></div>`;
+    });
+    const sinViatico = admBase.filter(b=>!(r.funcionarios||[]).some(f=>f.doc===b.doc && f.hotel===b.hotel));
+    if(sinViatico.length){
+      html += `<div class="sub" style="margin-top:14px;"><b>En la base de RRHH, todavía sin viático:</b></div>`;
+      sinViatico.forEach(b=>{ html += `<div class="adm-item"><b>${esc(b.nombre)}</b><div class="sub">${esc(b.tipo)} ${esc(b.doc)} · ${esc(b.hotel)}</div>
+        <div class="acc"><button class="link" onclick='admForm(${JSON.stringify(Object.assign({nuevo:true},b)).replace(/'/g,"&#39;")})'>➕ Darle viático</button></div></div>`; });
+    }
+    el.innerHTML = html || `<div class="empty">No encontré a nadie con "${esc(q)}". Podés darlo de alta con el botón de arriba.</div>`;
+  }catch(e){ el.innerHTML = `<div class="status warn">${esc(e.message)}</div>`; }
+}
+function admSectores(sel){
+  const h = document.getElementById('aHotel').value;
+  document.getElementById('aSector').innerHTML = SECTORES[h].map(s=>`<option ${s===sel?'selected':''}>${s}</option>`).join('');
+}
+function admForm(f){
+  admEditando = f && f.doc && !f.nuevo ? f : null;
+  document.getElementById('admFormTit').textContent = admEditando ? 'Modificar funcionario' : 'Alta de funcionario';
+  const set = (id,v)=>document.getElementById(id).value = v ?? '';
+  set('aDoc', f.doc); set('aTipo', ['CI','DNI','PASAPORTE'].includes(f.tipo) ? f.tipo : 'CI'); set('aNombre', f.nombre);
+  set('aHotel', SECTORES[f.hotel] ? f.hotel : 'Casa Grande'); admSectores(f.sector);
+  set('aTope', f.tope || 7000); set('aCompletar', f.completar ? '1' : ''); set('aBanco', f.banco); set('aCuenta', f.cuenta); set('aObs', f.obs);
+  document.getElementById('aDoc').disabled = !!admEditando; document.getElementById('aHotel').disabled = !!admEditando;
+  document.getElementById('aBaseHint').textContent = admEditando ? 'El documento y el hotel no se cambian. Si pasa al otro hotel, dalo de alta allá.' : '';
+  document.getElementById('admFormCard').style.display='block';
+  document.getElementById('admFormCard').scrollIntoView({behavior:'smooth'});
+}
+// Al escribir el documento de un alta nueva, completa con la base de RRHH
+async function admCompletarDesdeBase(){
+  if(admEditando) return;
+  const doc = normDoc(document.getElementById('aDoc').value); if(!doc) return;
+  const hint = document.getElementById('aBaseHint');
+  try{
+    const r = await admPost({ accion:'admBuscar', q: doc });
+    const ya = (r.funcionarios||[]).filter(f=>f.doc===doc);
+    const b = (r.base||[]).find(x=>x.doc===doc);
+    if(b){
+      if(!document.getElementById('aNombre').value) document.getElementById('aNombre').value = b.nombre;
+      if(['CI','DNI','PASAPORTE'].includes(b.tipo)) document.getElementById('aTipo').value = b.tipo;
+      if(SECTORES[b.hotel]){ document.getElementById('aHotel').value = b.hotel; admSectores(); }
+      if(!document.getElementById('aBanco').value) document.getElementById('aBanco').value = b.banco;
+      if(!document.getElementById('aCuenta').value) document.getElementById('aCuenta').value = b.cuenta;
+    }
+    hint.innerHTML = (b ? '✓ Datos traídos de la base de RRHH. Revisalos. ' : 'No está en la base de RRHH: completá los datos a mano. ')
+      + (ya.length ? `<span class="aviso">Ya tiene viático en ${ya.map(f=>esc(f.hotel)+' ('+esc(f.estado)+')').join(' y ')}.</span>` : '');
+  }catch(e){ hint.textContent = ''; }
+}
+async function admGuardar(){
+  const g = id=>document.getElementById(id).value.trim();
+  const f = { doc: normDoc(g('aDoc')), tipo: g('aTipo'), nombre: g('aNombre'), hotel: g('aHotel'), sector: g('aSector'),
+    tope: parseFloat(g('aTope')) || 0, completar: !!g('aCompletar'), banco: g('aBanco'), cuenta: g('aCuenta'), obs: g('aObs') };
+  if(!f.doc || !f.nombre){ alert('Faltan el documento o el nombre.'); return; }
+  if(!f.tope){ alert('Poné el tope mensual.'); return; }
+  if(f.tipo==='CI' && !ciValida(f.doc) && !confirm('La cédula no parece correcta (dígito de control). ¿Guardar igual?')) return;
+  const b = document.getElementById('btnAdm'); b.disabled = true;
+  try{
+    const r = await admPost({ accion:'admGuardar', f });
+    document.getElementById('admFormCard').style.display='none';
+    document.getElementById('admRes').innerHTML = `<div class="status ok">✓ ${esc(f.nombre)} ${r.nuevo ? 'quedó dado/a de alta' : 'quedó actualizado/a'} en ${esc(f.hotel)}.</div>`;
+    document.getElementById('admQ').value = f.doc;
+  }catch(e){ alert('No se pudo guardar: ' + e.message); }
+  b.disabled = false;
+}
+async function admEstado(doc, hotel, estado){
+  if(!confirm(estado==='Baja' ? `¿Dar de baja este funcionario en ${hotel}? Ya no va a poder cargar viáticos ahí (lo cargado queda).` : `¿Dar de alta de nuevo en ${hotel}?`)) return;
+  try{ await admPost({ accion:'admEstado', doc, hotel, estado }); document.getElementById('admQ').value = doc; admBuscar(); }catch(e){ alert(e.message); }
+}
+
+document.getElementById('cfgScriptUrl').value = ls('script_url_viaticos');
+inicio();
+</script>
+</body>
+</html>
