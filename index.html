@@ -20,7 +20,7 @@
   .card{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:14px;}
   label{display:block; font-size:12.5px; color:var(--muted); margin:14px 0 5px; font-weight:600;}
   .first{margin-top:0;}
-  input[type=text], input[type=number], input[type=date], input[type=tel]{
+  input[type=text], input[type=number], input[type=date], input[type=tel], input[type=month], input[type=password]{
     width:100%; padding:12px; font-size:16px; border-radius:9px; border:1px solid var(--line); background:#fff; color:var(--ink); font-family:inherit;}
   input:focus{outline:2px solid var(--main); outline-offset:1px; border-color:var(--main);}
   input[type=file]{display:none;}
@@ -83,6 +83,33 @@
   .chip.Activo{background:var(--ok-bg); color:var(--ok-ink);} .chip.Baja{background:var(--warn-bg); color:var(--warn-ink);}
   .empty{text-align:center; color:var(--muted); padding:18px 8px; font-size:13.5px;}
   h3{font-size:15px; margin:0 0 4px;}
+  .app.ancho{max-width:900px;}
+  .subtabs{display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:14px;}
+  .subtabs button{padding:10px 4px; border-radius:9px; border:1px solid var(--line); background:#fff; font-size:12.5px; font-weight:700; cursor:pointer; color:var(--ink); font-family:inherit;}
+  .subtabs button.on{background:var(--main); color:#fff; border-color:var(--main);}
+  @media (max-width:480px){ .subtabs{grid-template-columns:repeat(2,1fr);} }
+  .toolbar2{display:flex; gap:8px;} .toolbar2 select{flex:1;}
+  .btn-mini{padding:8px 12px; border-radius:9px; border:1px solid var(--line); background:#fff; font-weight:600; font-size:13px; cursor:pointer; font-family:inherit; color:var(--ink); white-space:nowrap;}
+  .btn-mini.si{background:var(--main); color:#fff; border-color:var(--main);}
+  .btn-mini.no{color:var(--clay);}
+  .grupo{margin-bottom:14px;}
+  .grupo-tit{display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:0 4px 6px;}
+  .comp{border-top:1px solid var(--line); padding:12px 0;}
+  .comp:first-of-type{border-top:none;}
+  .comp .top{display:flex; justify-content:space-between; gap:10px;}
+  .comp .acc{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;}
+  .comp img.foto{max-width:100%; max-height:520px; border-radius:8px; border:1px solid var(--line); margin-top:8px; display:block;}
+  .chip.orig{background:#e6eef2; color:#2c5a70;} .chip.sinorig{background:#f4ecd8; color:#6b5418;}
+  .diasrow{display:grid; grid-template-columns:1fr 70px 1fr 24px; gap:8px; align-items:center; padding:7px 0; border-top:1px solid var(--line);}
+  .diasrow input{padding:8px; font-size:15px;}
+  .diasrow .ok{color:var(--ok-ink); font-weight:700;}
+  .totales{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:12px; text-align:center;}
+  .totales div{background:#f6f8f9; border-radius:9px; padding:8px 4px;}
+  .totales .n{font-weight:700; font-size:15px;} .totales .t{font-size:11px; color:var(--muted); text-transform:uppercase;}
+  .rei .monto{font-size:18px; font-weight:800; font-variant-numeric:tabular-nums;}
+  .rei .det{font-size:12.5px; color:var(--muted); margin-top:4px; line-height:1.5;}
+  .pagobox{display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;}
+  .pagobox input[type=date]{width:auto; padding:7px; font-size:14px;}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 </head>
@@ -211,7 +238,60 @@
     </div>
     <div id="admPanel" style="display:none;">
       <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center;"><h3>Funcionarios con viático</h3><button class="link" onclick="admSalir()">Salir</button></div>
+        <div style="display:flex; justify-content:space-between; align-items:center;"><h3>Administración</h3><button class="link" onclick="admSalir()">Salir</button></div>
+        <div class="row2">
+          <div><label>Hotel</label><div class="pillrow" id="admHotelRow"></div></div>
+          <div><label>Mes</label><input type="month" id="admMes" onchange="admRecargar()"></div>
+        </div>
+        <div class="subtabs">
+          <button data-t="comp" onclick="admTab('comp')">🧾 Comprobantes</button>
+          <button data-t="dias" onclick="admTab('dias')">📅 Días</button>
+          <button data-t="rei" onclick="admTab('rei')">💵 Reintegros</button>
+          <button data-t="func" onclick="admTab('func')">👤 Funcionarios</button>
+        </div>
+      </div>
+
+      <!-- Comprobantes -->
+      <div id="admTabComp">
+        <div class="card">
+          <div class="toolbar2">
+            <select id="admFiltro" onchange="admCargarComp()">
+              <option value="Pendiente">Pendientes de revisar</option>
+              <option value="SinOriginal">Sin original recibido</option>
+              <option value="Aprobado">Aprobados</option>
+              <option value="Rechazado">Rechazados</option>
+              <option value="">Todos</option>
+            </select>
+            <button class="btn-mini" onclick="admCargarComp()">↻ Actualizar</button>
+          </div>
+          <div class="sub" style="margin-top:8px;">Cuando llega el papel: <b>✓ Aprobar</b> (marca original recibido y aprueba el importe). Si falta el papel y igual se paga: <b>Sin comprobante</b>.</div>
+          <button class="btn btn-secondary" id="btnAprobarTodos" style="display:none;" onclick="admAprobarRecibidos()">✓ Aprobar todos los que ya tienen el original recibido</button>
+        </div>
+        <div id="admComp"></div>
+      </div>
+
+      <!-- Días no trabajados -->
+      <div id="admTabDias" style="display:none;">
+        <div class="card">
+          <h3>Días no trabajados</h3>
+          <div class="sub">Faltas, o ingreso / baja a mitad de mes. Se descuenta tope ÷ 30 × días. Se guarda solo al cambiar el número; 0 o vacío = mes completo.</div>
+          <div id="admDias" style="margin-top:10px;"></div>
+        </div>
+      </div>
+
+      <!-- Reintegros -->
+      <div id="admTabRei" style="display:none;">
+        <div class="card">
+          <button class="btn btn-primary" style="margin-top:0;" id="btnCalc" onclick="admCargarRei(true)">Calcular reintegros</button>
+          <div class="sub" style="margin-top:6px;">Calculá de nuevo cada vez que apruebes algo o cambies días. Los pagos ya marcados no se pierden.</div>
+          <div id="admReiTot"></div>
+        </div>
+        <div id="admRei"></div>
+      </div>
+
+      <div id="admTabFunc" style="display:none;">
+      <div class="card">
+        <h3>Funcionarios con viático</h3>
         <label>Buscar por documento o nombre</label>
         <input type="text" id="admQ" placeholder="Ej: 53646910 o Facundo" onkeydown="if(event.key==='Enter') admBuscar()">
         <button class="btn btn-primary" onclick="admBuscar()">Buscar</button>
@@ -242,6 +322,7 @@
         <label>Observación (opcional)</label><input type="text" id="aObs">
         <button class="btn btn-primary" id="btnAdm" onclick="admGuardar()">Guardar</button>
         <button class="btn btn-secondary" onclick="document.getElementById('admFormCard').style.display='none'">Cancelar</button>
+      </div>
       </div>
     </div>
   </div>
@@ -661,11 +742,14 @@ async function guardarFactura(){
 
 // ---------- administración: alta y baja de funcionarios ----------
 const SECTORES = { 'Casa Grande':['Hotel','Despensa'], 'Casa Chica':['Hotel','Curado'] };
-let admPin = '', admBase = [], admEditando = null;
+let admPin = '', admBase = [], admEditando = null, admIniciado = false;
 function admAbrir(){ ocultarTodo(); cerrarAcciones(); document.getElementById('btnSalir').style.display='none'; document.getElementById('admin').style.display='block'; document.getElementById('lnkAdmin').style.display='none';
-  const ok = !!admPin; document.getElementById('admPinCard').style.display = ok?'none':'block'; document.getElementById('admPanel').style.display = ok?'block':'none'; window.scrollTo({top:0}); }
-function admCerrar(){ document.getElementById('admin').style.display='none'; document.getElementById('lnkAdmin').style.display='inline'; inicio(); }
-function admSalir(){ admPin=''; admCerrar(); }
+  const ok = !!admPin; document.getElementById('admPinCard').style.display = ok?'none':'block'; document.getElementById('admPanel').style.display = ok?'block':'none';
+  document.querySelector('.app').classList.toggle('ancho', ok);
+  if(ok && !admIniciado){ admIniciado = true; admDibujarHoteles(); document.getElementById('admMes').value = MES_ANT; admTab('comp'); }
+  window.scrollTo({top:0}); }
+function admCerrar(){ document.querySelector('.app').classList.remove('ancho'); document.getElementById('admin').style.display='none'; document.getElementById('lnkAdmin').style.display='inline'; inicio(); }
+function admSalir(){ admPin=''; admIniciado=false; admCerrar(); }
 async function admEntrar(){
   const pin = document.getElementById('admPin').value.trim(); if(!pin) return;
   try{ const r = await get({ accion:'pin', pin }); if(!r.ok){ alert('PIN incorrecto.'); return; }
@@ -756,6 +840,194 @@ async function admGuardar(){
 async function admEstado(doc, hotel, estado){
   if(!confirm(estado==='Baja' ? `¿Dar de baja este funcionario en ${hotel}? Ya no va a poder cargar viáticos ahí (lo cargado queda).` : `¿Dar de alta de nuevo en ${hotel}?`)) return;
   try{ await admPost({ accion:'admEstado', doc, hotel, estado }); document.getElementById('admQ').value = doc; admBuscar(); }catch(e){ alert(e.message); }
+}
+
+// ---------- administración: hotel, mes y pestañas ----------
+let ADM_HOTEL = 'Casa Grande', ADM_TAB = 'comp', ADM_ITEMS = [];
+function admDibujarHoteles(){
+  document.getElementById('admHotelRow').innerHTML = Object.keys(SECTORES).map(h=>
+    `<div class="pill ${h===ADM_HOTEL?'selected':''}" onclick="ADM_HOTEL='${h}'; admDibujarHoteles(); admRecargar()">${h}</div>`).join('');
+}
+function admMes(){ return document.getElementById('admMes').value || MES_ANT; }
+function admTab(t){
+  ADM_TAB = t;
+  document.querySelectorAll('.subtabs button').forEach(b=>b.classList.toggle('on', b.dataset.t===t));
+  [['comp','admTabComp'],['dias','admTabDias'],['rei','admTabRei'],['func','admTabFunc']].forEach(([k,id])=>document.getElementById(id).style.display = k===t ? 'block':'none');
+  admRecargar();
+}
+function admRecargar(){
+  if(ADM_TAB==='comp') admCargarComp();
+  else if(ADM_TAB==='dias') admCargarDias();
+  else if(ADM_TAB==='rei') admCargarRei(false);
+}
+function cargando(el){ document.getElementById(el).innerHTML = `<div class="status busy"><div class="spinner"></div> Cargando...</div>`; }
+function fFecha(v){ return v ? v.split('-').reverse().join('/') : ''; }
+
+// ---------- comprobantes ----------
+async function admCargarComp(){
+  cargando('admComp');
+  try{
+    const r = await admPost({ accion:'admComprobantes', hotel: ADM_HOTEL, mes: admMes(), estado: document.getElementById('admFiltro').value });
+    ADM_ITEMS = r.items || [];
+    admPintarComp();
+  }catch(e){ document.getElementById('admComp').innerHTML = `<div class="status warn">${esc(e.message)}</div>`; }
+}
+function admPintarComp(){
+  const el = document.getElementById('admComp');
+  const recibidos = ADM_ITEMS.filter(c=>c.estado==='Pendiente' && c.original==='Si').length;
+  const bt = document.getElementById('btnAprobarTodos');
+  bt.style.display = recibidos ? 'block' : 'none'; bt.textContent = `✓ Aprobar los ${recibidos} que ya tienen el original recibido`;
+  if(!ADM_ITEMS.length){ el.innerHTML = `<div class="card empty">No hay comprobantes con ese filtro en ${esc(ADM_HOTEL)} · ${esc(mesNombre(admMes()))}.</div>`; return; }
+  const grupos = {};
+  ADM_ITEMS.forEach(c=>{ (grupos[c.doc] = grupos[c.doc] || { nombre:c.funcionario, sector:c.sector, items:[] }).items.push(c); });
+  el.innerHTML = Object.values(grupos).map(g=>{
+    const tot = g.items.reduce((s,c)=>s + (c.estado==='Rechazado'?0:c.monto), 0);
+    return `<div class="card grupo"><div class="grupo-tit"><div><b>${esc(g.nombre)}</b> <span class="sub">${esc(g.sector)}</span></div><div class="sub">${g.items.length} comp. · <b>${plata(tot)}</b></div></div>
+      ${g.items.map(admItemHtml).join('')}</div>`;
+  }).join('');
+}
+function admItemHtml(c){
+  const est = c.estado, clase = /^Aprobado/.test(est) ? 'Aprobado' : est;
+  const tit = c.tipo==='Boletos' ? `🚌 Boletos <span class="sub">${esc(c.detalle)}</span>` : `⛽ ${esc(c.emisor || 'Factura')}`;
+  const det = c.tipo==='Boletos' ? (c.comentario ? esc(c.comentario) : '')
+    : `${fFecha(c.fecha)} · ${esc(c.tipoDoc)} ${esc(c.serie)} ${esc(c.numero)}${c.rut ? ' · RUT '+esc(c.rut) : ''}${c.comentario ? '<br>'+esc(c.comentario) : ''}`;
+  const ap = (clase==='Aprobado' && c.aprobado !== null && c.aprobado !== c.monto) ? `<div class="sub">Aprobado ${plata(c.aprobado)}</div>` : '';
+  const id = esc(c.id);
+  let acc = '';
+  if(est==='Pendiente'){
+    acc = `<button class="btn-mini si" onclick="admRev('${id}',{original:'Si',estado:'Aprobado'})">✓ Aprobar</button>
+      <button class="btn-mini" onclick="admAprobarOtro('${id}',${c.monto})">Aprobar otro importe</button>
+      <button class="btn-mini" onclick="admRev('${id}',{estado:'Aprobado sin comprobante'})">Sin comprobante</button>
+      <button class="btn-mini no" onclick="admRechazar('${id}')">✕ Rechazar</button>
+      ${c.original==='Si' ? `<button class="btn-mini" onclick="admRev('${id}',{original:'No'})">Quitar "recibido"</button>` : `<button class="btn-mini" onclick="admRev('${id}',{original:'Si'})">📄 Original recibido</button>`}`;
+  } else {
+    acc = `<button class="btn-mini" onclick="admRev('${id}',{estado:'Pendiente', motivo:''})">↩️ Volver a pendiente</button>
+      ${c.original==='Si' ? '' : `<button class="btn-mini" onclick="admRev('${id}',{original:'Si'})">📄 Original recibido</button>`}`;
+  }
+  if(c.foto) acc = `<button class="btn-mini" onclick="admVerFoto('${id}', this)">📷 Ver foto</button>` + acc;
+  return `<div class="comp" id="c_${id}"><div class="top"><div><b>${tit}</b><div class="sub">${det}</div>
+      <span class="chip ${esc(clase)}">${esc(est)}</span> <span class="chip ${c.original==='Si'?'orig':'sinorig'}">${c.original==='Si'?'Original recibido':'Sin original'}</span>
+      ${c.motivo ? `<span class="sub"> ${esc(c.motivo)}</span>` : ''}</div>
+    <div class="imp" style="font-weight:700; white-space:nowrap; text-align:right;">${plata(c.monto)}${ap}</div></div>
+    <div class="acc">${acc}</div><div class="fotobox"></div></div>`;
+}
+async function admRev(id, cambios){
+  try{
+    await admPost({ accion:'admRevisar', hotel: ADM_HOTEL, id, cambios });
+    const c = ADM_ITEMS.find(x=>x.id===id);
+    if(c){
+      if(cambios.original) c.original = cambios.original;
+      if(cambios.estado){ c.estado = cambios.estado; c.aprobado = /^Aprobado/.test(cambios.estado) ? (cambios.aprobado ?? c.monto) : (cambios.estado==='Rechazado' ? 0 : null); }
+      if(cambios.motivo !== undefined) c.motivo = cambios.motivo;
+      const f = document.getElementById('admFiltro').value;
+      const sigue = !f || (f==='Pendiente' && c.estado==='Pendiente') || (f==='Aprobado' && /^Aprobado/.test(c.estado)) || (f==='Rechazado' && c.estado==='Rechazado') || (f==='SinOriginal' && c.original!=='Si' && c.estado!=='Rechazado');
+      if(!sigue) ADM_ITEMS = ADM_ITEMS.filter(x=>x.id!==id);
+    }
+    admPintarComp();
+  }catch(e){ alert('No se pudo guardar: ' + e.message); }
+}
+function admAprobarOtro(id, monto){
+  const v = prompt(`Importe a aprobar (rindió ${plata(monto)}):`, monto);
+  if(v === null) return;
+  const n = parseFloat(String(v).replace(/\./g,'').replace(',','.'));
+  if(isNaN(n) || n < 0){ alert('Importe no válido.'); return; }
+  const motivo = prompt('Motivo (opcional, lo ve el funcionario):', '') || '';
+  admRev(id, { original:'Si', estado:'Aprobado', aprobado:n, motivo });
+}
+function admRechazar(id){
+  const m = prompt('Motivo del rechazo (lo ve el funcionario):', 'No llegó el original');
+  if(m === null) return;
+  admRev(id, { estado:'Rechazado', motivo:m });
+}
+async function admAprobarRecibidos(){
+  const lista = ADM_ITEMS.filter(c=>c.estado==='Pendiente' && c.original==='Si');
+  if(!lista.length || !confirm(`¿Aprobar ${lista.length} comprobante(s) por su importe completo?`)) return;
+  const bt = document.getElementById('btnAprobarTodos'); bt.disabled = true;
+  for(const c of lista){ try{ await admPost({ accion:'admRevisar', hotel: ADM_HOTEL, id:c.id, cambios:{ estado:'Aprobado' } }); }catch(e){ alert(c.funcionario + ': ' + e.message); break; } }
+  bt.disabled = false; admCargarComp();
+}
+async function admVerFoto(id, btn){
+  const box = document.querySelector(`#c_${CSS.escape(id)} .fotobox`);
+  if(box.innerHTML){ box.innerHTML = ''; btn.textContent = '📷 Ver foto'; return; }
+  btn.textContent = 'Cargando...';
+  try{
+    const r = await admPost({ accion:'admFoto', hotel: ADM_HOTEL, id });
+    box.innerHTML = `<img class="foto" src="data:${esc(r.tipo)};base64,${r.foto}">`; btn.textContent = '📷 Ocultar foto';
+  }catch(e){ btn.textContent = '📷 Ver foto'; alert(e.message); }
+}
+
+// ---------- días no trabajados ----------
+async function admCargarDias(){
+  cargando('admDias');
+  try{
+    const r = await admPost({ accion:'admDias', hotel: ADM_HOTEL, mes: admMes() });
+    const dias = {}; (r.dias||[]).forEach(d=>dias[d.doc]=d);
+    const lista = (r.funcionarios||[]).filter(f=>f.activo || dias[f.doc]);
+    document.getElementById('admDias').innerHTML = lista.length ? `<div class="diasrow sub" style="border-top:none;"><b>Funcionario</b><b>Días</b><b>Comentario</b><span></span></div>` + lista.map(f=>{
+      const d = dias[f.doc] || {};
+      return `<div class="diasrow" data-doc="${esc(f.doc)}"><div>${esc(f.nombre)}<div class="sub">Tope ${plata(f.tope)}${f.activo?'':' · de baja'}</div></div>
+        <input type="number" min="0" max="30" class="dDias" value="${d.dias||''}" placeholder="0" inputmode="numeric" onchange="admGuardarDia(this)">
+        <input type="text" class="dCom" value="${esc(d.comentario||'')}" placeholder="Ej: ingresó el 15" onchange="admGuardarDia(this)">
+        <span class="estado"></span></div>`; }).join('') : `<div class="empty">No hay funcionarios con viático en ${esc(ADM_HOTEL)}.</div>`;
+  }catch(e){ document.getElementById('admDias').innerHTML = `<div class="status warn">${esc(e.message)}</div>`; }
+}
+async function admGuardarDia(el){
+  const row = el.closest('.diasrow'), st = row.querySelector('.estado');
+  st.textContent = '…';
+  try{
+    await admPost({ accion:'admGuardarDias', hotel: ADM_HOTEL, mes: admMes(), doc: row.dataset.doc,
+      dias: row.querySelector('.dDias').value || 0, comentario: row.querySelector('.dCom').value });
+    st.innerHTML = '<span class="ok">✓</span>';
+  }catch(e){ st.textContent = '⚠️'; alert(e.message); }
+}
+
+// ---------- reintegros y pagos ----------
+let ADM_REI = [];
+async function admCargarRei(calcular){
+  cargando('admRei'); document.getElementById('admReiTot').innerHTML = '';
+  const b = document.getElementById('btnCalc'); b.disabled = true;
+  try{
+    const r = await admPost({ accion:'admReintegros', hotel: ADM_HOTEL, mes: admMes(), calcular });
+    ADM_REI = r.filas || [];
+    admPintarRei();
+  }catch(e){ document.getElementById('admRei').innerHTML = `<div class="status warn">${esc(e.message)}</div>`; }
+  b.disabled = false; b.textContent = `Calcular reintegros de ${mesNombre(admMes())}`;
+}
+function admPintarRei(){
+  const el = document.getElementById('admRei');
+  if(!ADM_REI.length){ el.innerHTML = `<div class="card empty">Todavía no se calcularon los reintegros de ${esc(mesNombre(admMes()))} en ${esc(ADM_HOTEL)}. Tocá "Calcular reintegros".</div>`; return; }
+  const tot = ADM_REI.reduce((s,x)=>s+x.aReintegrar,0), pag = ADM_REI.filter(x=>x.pago==='Si').reduce((s,x)=>s+x.aReintegrar,0);
+  const pend = ADM_REI.reduce((s,x)=>s+x.pendientes,0);
+  document.getElementById('admReiTot').innerHTML = `<div class="totales"><div><div class="n">${plata(tot)}</div><div class="t">A reintegrar</div></div>
+      <div><div class="n">${plata(pag)}</div><div class="t">Pagado</div></div><div><div class="n">${plata(tot-pag)}</div><div class="t">Falta pagar</div></div></div>
+    ${pend ? `<div class="status warn">Hay ${pend} comprobante(s) sin revisar: no están incluidos. Aprobalos y volvé a calcular.</div>` : ''}
+    <div class="sub" style="margin-top:8px;">Calculado el ${esc(ADM_REI[0].calculado)} · <button class="link" onclick="admCSV()">Descargar lista para transferencias (CSV)</button></div>`;
+  const hoyIso = new Date().toLocaleDateString('en-CA');
+  el.innerHTML = `<div class="card">` + ADM_REI.map((x,i)=>`<div class="comp rei"><div class="top">
+      <div><b>${esc(x.nombre)}</b> <span class="sub">${esc(x.sector)}</span>
+        <div class="det">Tope ${plata(x.tope)}${x.dias ? ` − ${x.dias} día(s) = ${plata(x.topeMes)}` : ''} · Aprobado ${plata(x.aprobado)} (boletos ${plata(x.boletos)}, facturas ${plata(x.facturas)})
+        ${x.completado ? `<br>Completado con excedentes: ${plata(x.completado)}` : ''}
+        ${x.control && x.control!=='OK' ? `<br><span class="aviso">${esc(x.control.replace(/(\d+(\.\d+)?)$/, m=>plata(+m)))}</span>` : ''}${x.pendientes ? `<br><span class="aviso">${x.pendientes} pendiente(s) sin revisar</span>` : ''}
+        <br>${esc(x.banco)} ${esc(x.cuenta)}</div></div>
+      <div class="monto">${plata(x.aReintegrar)}</div></div>
+      <div class="pagobox">${x.pago==='Si'
+        ? `<span class="chip Aprobado">Pagado ${fFecha(x.fechaPago)}</span> <button class="link" onclick="admPagar(${i}, false)">deshacer</button>`
+        : (x.aReintegrar > 0 ? `<input type="date" id="fp_${i}" value="${hoyIso}"><button class="btn-mini si" onclick="admPagar(${i}, true)">Marcar pagado</button>` : '<span class="sub">Nada para pagar</span>')}</div></div>`).join('') + `</div>`;
+}
+async function admPagar(i, pagado){
+  const x = ADM_REI[i]; const fecha = pagado ? document.getElementById('fp_'+i).value : '';
+  try{ await admPost({ accion:'admPago', hotel: ADM_HOTEL, mes: admMes(), doc: x.doc, pagado, fecha });
+    x.pago = pagado ? 'Si' : 'No'; x.fechaPago = fecha; admPintarRei();
+  }catch(e){ alert(e.message); }
+}
+function admCSV(){
+  const filas = ADM_REI.filter(x=>x.aReintegrar>0);
+  const head = ['Funcionario','Documento','Banco','Cuenta','Importe','Pagado'];
+  const num = n => String(Math.round(n*100)/100).replace('.', ',');
+  const csv = '﻿' + head.join(';') + '\n' + filas.map(x=>[x.nombre, x.doc, x.banco, x.cuenta, num(x.aReintegrar), x.pago||'No']
+    .map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(';')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8;'}));
+  a.download = `reintegros_${ADM_HOTEL.replace(' ','_')}_${admMes()}.csv`; a.click();
 }
 
 document.getElementById('cfgScriptUrl').value = ls('script_url_viaticos');
