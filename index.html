@@ -203,7 +203,7 @@
       <div id="statusWrap"></div>
 
       <div id="formComb" style="display:none;">
-        <div class="sub" style="margin-top:12px;">🔒 Estos datos salen de la factura (código QR o foto) y no se pueden modificar. Si algo está mal, sacá otra foto.</div>
+        <div class="sub" style="margin-top:12px;" id="lockInfo">🔒 Estos datos salen de la factura (código QR o foto). Si algo está mal, primero probá con otra foto. <button class="link" onclick="desbloquearComb()">✏️ Corregir un dato a mano</button></div>
         <label>Estación / emisor</label>
         <input type="text" id="cEmisor" readonly tabindex="-1" class="leido">
         <div class="row2">
@@ -708,30 +708,44 @@ async function decodificarRecorte(img, sx, sy, sw, sh, max){
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
   return decodificarCanvas(c, false);
 }
+async function qrTermico(img, W, H){
+  // Tickets térmicos (impresión gris o desteñida): parte de abajo pasada a blanco y negro con varios umbrales
+  for(const [x,y,w,h,mx] of [[0,H*0.5,W*0.55,H*0.5,1000],[0,H*0.75,W,H*0.25,1400],[0,H*0.5,W*0.55,H*0.5,1600],[W*0.45,H*0.5,W*0.55,H*0.5,1000],[0,H*0.4,W,H*0.6,1400]]){
+    const k = mx / Math.max(w, h), cw = Math.max(1, Math.round(w*k)), ch = Math.max(1, Math.round(h*k));
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, x, y, w, h, 0, 0, cw, ch);
+    const d = ctx.getImageData(0, 0, cw, ch), g = new Uint8Array(cw*ch);
+    for(let i=0, j=0; i<d.data.length; i+=4, j++) g[j] = d.data[i]*0.3 + d.data[i+1]*0.59 + d.data[i+2]*0.11;
+    for(const um of [130, 115, 145]){
+      const p = new Uint8ClampedArray(d.data.length);
+      for(let j=0; j<g.length; j++){ const v = g[j] < um ? 0 : 255; p[j*4] = p[j*4+1] = p[j*4+2] = v; p[j*4+3] = 255; }
+      const r = typeof jsQR === 'function' ? jsQR(p, cw, ch, { inversionAttempts: 'dontInvert' }) : null;
+      const q = r && r.data && parsearQRDGI(r.data);
+      if(q) return q;
+    }
+  }
+  return null;
+}
 async function buscarQR(fuente){
   try{
     if(!fuente) return null;
     const img = await cargarImagenQR(fuente);
     const W = img.naturalWidth || img.videoWidth || img.width, H = img.naturalHeight || img.videoHeight || img.height;
-    // Toda la hoja; después la parte de abajo (donde suele estar el QR de DGI), los cuatro cuartos y el centro
-    const intentos = [
-      [0,0,W,H,1600], [0,H*0.4,W,H*0.6,1800], [0,H*0.66,W,H*0.34,1400],
-      [0,H*0.5,W*0.55,H*0.5,1400], [W*0.45,H*0.5,W*0.55,H*0.5,1400],
-      [0,0,W*0.55,H*0.5,1400], [W*0.45,0,W*0.55,H*0.5,1400], [W*0.2,H*0.2,W*0.6,H*0.6,1400], [0,0,W,H,1000]
-    ];
-    for(const [x,y,w,h,mx] of intentos){
-      const t = await decodificarRecorte(img, x, y, w, h, mx);
-      const q = t && parsearQRDGI(t);
-      if(q) return q;
-    }
-    // Fotos grandes del celular: un último intento de la mitad de abajo con más resolución
-    if(Math.max(W, H) > 1800){
-      for(const [x,y,w,h] of [[0,H*0.45,W,H*0.55],[0,H*0.3,W,H*0.4]]){
-        const t = await decodificarRecorte(img, x, y, w, h, 2600);
-        const q = t && parsearQRDGI(t);
-        if(q) return q;
-      }
-    }
+    const probar = async lista => {
+      for(const [x,y,w,h,mx] of lista){ const t = await decodificarRecorte(img, x, y, w, h, mx); const q = t && parsearQRDGI(t); if(q) return q; }
+      return null;
+    };
+    // 1) rápido: toda la hoja y la parte de abajo (donde suele estar el QR de DGI)
+    let q = await probar([[0,0,W,H,1600], [0,H*0.4,W,H*0.6,1800]]);
+    // 2) tickets térmicos de estación de servicio
+    if(!q) q = await qrTermico(img, W, H);
+    // 3) cuartos, centro y otros recortes
+    if(!q) q = await probar([[0,H*0.66,W,H*0.34,1400], [0,H*0.5,W*0.55,H*0.5,1400], [W*0.45,H*0.5,W*0.55,H*0.5,1400],
+      [0,0,W*0.55,H*0.5,1400], [W*0.45,0,W*0.55,H*0.5,1400], [W*0.2,H*0.2,W*0.6,H*0.6,1400]]);
+    // 4) fotos grandes del celular: la mitad de abajo con más resolución
+    if(!q && Math.max(W, H) > 1800) q = await probar([[0,H*0.45,W,H*0.55,2600], [0,H*0.3,W,H*0.4,2600]]);
+    return q;
   }catch(e){ console.warn('QR', e); }
   return null;
 }
@@ -767,6 +781,8 @@ let lecturaId = 0;
 async function procesarImagen(base64, nombre, fuenteQR){
   fotoComb = base64;
   const miId = ++lecturaId;
+  bloquearComb();
+  const geminiP = post({ accion:'leer', foto: base64 }).then(r => r.ok ? { d: r.datos || {} } : { e: new Error(r.error) }, e => ({ e }));   // en paralelo; el QR tiene prioridad
   document.getElementById('previewWrap').innerHTML = `<div class="preview"><img src="data:image/jpeg;base64,${base64}"><div class="sub">${esc(nombre)}</div></div>`;
   const st = document.getElementById('statusWrap');
   st.innerHTML = `<div class="status busy"><div class="spinner"></div> 🔳 Buscando el código QR de la factura...</div>`;
@@ -791,14 +807,14 @@ async function procesarImagen(base64, nombre, fuenteQR){
       <div class="status busy" id="qrCompletando" style="margin-top:6px;"><div class="spinner"></div> Leyendo el nombre de la estación${eTicket ? '' : ' y el RUT del cliente'} en la foto...</div>`;
     revisarRut(); revisarFecha(); revisarReceptor();
     document.getElementById('formComb').style.display = 'block';
-    completarConFoto(miId, base64, qr);
+    completarConFoto(miId, geminiP, qr);
     return;
   }
 
   // 2) Sin QR: se lee toda la factura de la foto
   st.innerHTML = `<div class="status busy"><div class="spinner"></div> No tiene código QR (o no se pudo leer). Leyendo la factura...</div>`;
   let data = {}, err = null;
-  try{ const r = await post({ accion:'leer', foto: base64 }); if(!r.ok) throw new Error(r.error); data = r.datos || {}; }catch(e){ err = e; }
+  { const rG = await geminiP; if(rG.e) err = rG.e; else data = rG.d; }
   if(miId !== lecturaId) return;
   leidoComb = { tipoDoc: data.tipo_documento || '', serie: data.serie || '', qrTipo: '', receptorFoto: data.rut_receptor ? rut12(data.rut_receptor) : '', origen: 'Foto' };
   document.getElementById('cReceptor').value = data.rut_receptor ? rut12(data.rut_receptor) : '';
@@ -818,9 +834,8 @@ async function procesarImagen(base64, nombre, fuenteQR){
 }
 
 // Después del QR: la foto completa lo que el QR no trae (estación, RUT del cliente, producto). No pisa los datos del QR.
-async function completarConFoto(miId, base64, qr){
-  let data = null;
-  try{ const r = await post({ accion:'leer', foto: base64 }); if(r.ok) data = r.datos || {}; }catch(e){ console.warn(e); }
+async function completarConFoto(miId, geminiP, qr){
+  const rG = await geminiP; const data = rG.e ? null : rG.d;
   if(miId !== lecturaId) return;
   const el = document.getElementById('qrCompletando');
   if(!data){ if(el) el.outerHTML = `<div class="status warn" style="margin-top:6px;">No se pudo leer el resto de la foto: completá el nombre de la estación${qr.tipoCFE === '101' ? '' : ' y el RUT del cliente'} a mano.</div>`; return; }
@@ -836,7 +851,32 @@ async function completarConFoto(miId, base64, qr){
   if(data.es_combustible === false) html = `<div class="status warn" style="margin-top:6px;">Ojo: parece que este comprobante no es de combustible. Los viáticos son boletos y combustible.</div>`;
   if(el) el.outerHTML = html;
 }
+// ---- Datos bloqueados; se pueden corregir a mano y queda registrado para administración ----
+const CAMPOS_COMB = { cEmisor:'Estación', cRut:'RUT estación', cNumero:'N°', cReceptor:'RUT cliente', cFecha:'Fecha', cImporte:'Importe' };
+let originalesComb = null;
+function bloquearComb(){
+  originalesComb = null;
+  Object.keys(CAMPOS_COMB).forEach(id=>{ const f = document.getElementById(id); f.readOnly = true; f.tabIndex = -1; f.classList.add('leido'); });
+  document.getElementById('lockInfo').innerHTML = '🔒 Estos datos salen de la factura (código QR o foto). Si algo está mal, primero probá con otra foto. <button class="link" onclick="desbloquearComb()">✏️ Corregir un dato a mano</button>';
+}
+function desbloquearComb(){
+  if(!confirm('¿Corregir un dato a mano?\n\nUsalo solo si la foto leyó mal algo. Lo que cambies queda marcado para que administración lo revise contra la foto.')) return;
+  originalesComb = {};
+  Object.keys(CAMPOS_COMB).forEach(id=>{
+    const f = document.getElementById(id); originalesComb[id] = f.value;
+    if(id === 'cReceptor' && leidoComb.qrTipo === '101') return;     // e-Ticket: no tiene RUT del cliente
+    f.readOnly = false; f.removeAttribute('tabindex'); f.classList.remove('leido');
+  });
+  document.getElementById('cRut').onchange = revisarRut; document.getElementById('cReceptor').onchange = revisarReceptor; document.getElementById('cFecha').onchange = revisarFecha;
+  document.getElementById('lockInfo').innerHTML = '✏️ <b>Corrección manual activada.</b> Lo que cambies queda marcado para administración.';
+}
+function correccionesComb(){
+  if(!originalesComb) return '';
+  return Object.keys(CAMPOS_COMB).filter(id=>String(document.getElementById(id).value).trim() !== String(originalesComb[id]).trim())
+    .map(id=>`${CAMPOS_COMB[id]}: ${originalesComb[id] || '(vacío)'} → ${document.getElementById(id).value || '(vacío)'}`).join(' · ');
+}
 function resetComb(){
+  bloquearComb();
   fotoComb = null;
   ['previewWrap','statusWrap','rutHint','fechaHint'].forEach(id=>document.getElementById(id).innerHTML='');
   document.getElementById('formComb').style.display='none';
@@ -878,7 +918,7 @@ function revisarFecha(){
   document.getElementById('fechaHint').innerHTML = m ? `<span class="aviso">⚠️ ${esc(m)} Revisá la fecha o cambiá el mes arriba.</span>` : '';
 }
 async function guardarFactura(){
-  const importe = parseFloat(document.getElementById('cImporte').value);
+  const importe = Number(numeroFoto(document.getElementById('cImporte').value));
   const fecha = document.getElementById('cFecha').value;
   if(!importe || importe <= 0){ alert('No se pudo leer el importe de la factura.\n\nSacá otra foto más clara, donde se vea el total o el código QR.'); return; }
   if(!fecha){ alert('No se pudo leer la fecha de la factura.\n\nSacá otra foto más clara, donde se vea la fecha o el código QR.'); return; }
@@ -893,7 +933,7 @@ async function guardarFactura(){
   if(s && s.rendido + importe > s.topeMes && !confirm(`Con esta factura pasás el tope de ${plata(s.topeMes)}.\nLo que pase del tope no se reintegra.\n\n¿Guardar igual?`)) return;
   const b = document.getElementById('btnComb'); b.disabled = true; b.textContent = 'Guardando...';
   const registro = { id:'c'+Date.now()+Math.floor(Math.random()*1000), doc: DOC, hotel: HOTEL, mes: MES, fecha, importe, rut, tipoDoc: /factura/i.test(leidoComb.tipoDoc||'') ? 'e-Factura' : 'e-Ticket', serie: leidoComb.serie || '', rutReceptor: rut12(document.getElementById('cReceptor').value), qrTipo: leidoComb.qrTipo || '',
-    origenDatos: leidoComb.origen || 'Foto',
+    origenDatos: leidoComb.origen || 'Foto', corregido: correccionesComb(),
     emisor: document.getElementById('cEmisor').value.trim(), numero: document.getElementById('cNumero').value.trim(),
     comentario: document.getElementById('cComent').value.trim(), foto: fotoComb };
   try{
@@ -1077,7 +1117,7 @@ function admItemHtml(c){
   }
   if(c.foto) acc = `<button class="btn-mini" onclick="admVerFoto('${id}', this)">📷 Ver foto</button>` + acc;
   return `<div class="comp" id="c_${id}"><div class="top"><div><b>${tit}</b><div class="sub">${det}</div>
-      <span class="chip ${esc(clase)}">${esc(est)}</span> <span class="chip ${c.original==='Si'?'orig':'sinorig'}">${c.original==='Si'?'Original recibido':'Sin original'}</span>${c.aNombreEmpresa === false ? ` <span class="chip Rechazado">⚠️ Sin RUT de la empresa${c.rutReceptor ? ' ('+esc(c.rutReceptor)+')' : ''}</span>` : ''}${c.sinQR ? ` <span class="chip sinorig">📷 Sin QR: datos leídos de la foto, revisá el importe</span>` : ''}
+      <span class="chip ${esc(clase)}">${esc(est)}</span> <span class="chip ${c.original==='Si'?'orig':'sinorig'}">${c.original==='Si'?'Original recibido':'Sin original'}</span>${c.aNombreEmpresa === false ? ` <span class="chip Rechazado">⚠️ Sin RUT de la empresa${c.rutReceptor ? ' ('+esc(c.rutReceptor)+')' : ''}</span>` : ''}${c.sinQR ? ` <span class="chip sinorig">📷 Sin QR: datos leídos de la foto, revisá el importe</span>` : ''}${c.corregido ? `<div class="sub" style="margin-top:4px;"><span class="chip Rechazado">✍️ Corregido a mano</span> ${esc(c.corregido)}</div>` : ''}
       ${c.motivo ? `<span class="sub"> ${esc(c.motivo)}</span>` : ''}</div>
     <div class="imp" style="font-weight:700; white-space:nowrap; text-align:right;">${plata(c.monto)}${ap}</div></div>
     <div class="acc">${acc}</div><div class="fotobox"></div></div>`;
