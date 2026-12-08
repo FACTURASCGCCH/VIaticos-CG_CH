@@ -83,6 +83,7 @@
   .chip.Activo{background:var(--ok-bg); color:var(--ok-ink);} .chip.Baja{background:var(--warn-bg); color:var(--warn-ink);}
   .empty{text-align:center; color:var(--muted); padding:18px 8px; font-size:13.5px;}
   h3{font-size:15px; margin:0 0 4px;}
+  input.leido{background:#eef2f4; color:var(--ink); border-style:dashed; pointer-events:none;}
   .app.ancho{max-width:900px;}
   .subtabs{display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:14px;}
   .subtabs button{padding:10px 4px; border-radius:9px; border:1px solid var(--line); background:#fff; font-size:12.5px; font-weight:700; cursor:pointer; color:var(--ink); font-family:inherit;}
@@ -181,7 +182,7 @@
     <!-- Combustible -->
     <div class="card" id="combCard" style="display:none;">
       <h3>⛽ Factura de estación de servicio</h3>
-      <div class="sub">Sacale una foto a la factura entera, bien derecha y con buena luz. Si tiene código QR, que se vea.</div>
+      <div class="sub">Sacá la foto <b>de cerca</b>: que la factura ocupe toda la pantalla, derecha, con buena luz y con el <b>código QR nítido</b> (sin sombra ni reflejo). Los datos se toman del QR.</div>
       <div class="status warn" id="rutEmpresaInfo" style="display:none;"></div>
       <div class="camrow" style="margin-top:12px;">
         <button class="btn-cam" onclick="document.getElementById('camInput').click()">📷 Sacar foto</button>
@@ -202,19 +203,20 @@
       <div id="statusWrap"></div>
 
       <div id="formComb" style="display:none;">
+        <div class="sub" style="margin-top:12px;">🔒 Estos datos salen de la factura (código QR o foto) y no se pueden modificar. Si algo está mal, sacá otra foto.</div>
         <label>Estación / emisor</label>
-        <input type="text" id="cEmisor" placeholder="Ej: ANCAP Ruta 10">
+        <input type="text" id="cEmisor" readonly tabindex="-1" class="leido">
         <div class="row2">
-          <div><label>RUT de la estación</label><input type="text" id="cRut" inputmode="numeric" onchange="revisarRut()"></div>
-          <div><label>N° de factura</label><input type="text" id="cNumero"></div>
+          <div><label>RUT de la estación</label><input type="text" id="cRut" readonly tabindex="-1" class="leido"></div>
+          <div><label>N° de factura</label><input type="text" id="cNumero" readonly tabindex="-1" class="leido"></div>
         </div>
         <div id="rutHint" class="sub" style="margin-top:4px;"></div>
         <label>RUT del cliente (a nombre de quién está la factura)</label>
-        <input type="text" id="cReceptor" inputmode="numeric" placeholder="Vacío si dice consumidor final" onchange="revisarReceptor()">
+        <input type="text" id="cReceptor" placeholder="Consumidor final / sin RUT" readonly tabindex="-1" class="leido">
         <div id="receptorHint" class="sub" style="margin-top:4px;"></div>
         <div class="row2">
-          <div><label>Fecha</label><input type="date" id="cFecha" onchange="revisarFecha()"></div>
-          <div><label>Importe total $</label><input type="number" step="0.01" id="cImporte" inputmode="decimal"></div>
+          <div><label>Fecha</label><input type="date" id="cFecha" readonly tabindex="-1" class="leido"></div>
+          <div><label>Importe total $</label><input type="text" id="cImporte" readonly tabindex="-1" class="leido"></div>
         </div>
         <div id="fechaHint" class="sub" style="margin-top:4px;"></div>
         <label>Comentario (opcional)</label>
@@ -624,15 +626,47 @@ function resizeImage(file, max){
 // ---- Código QR de DGI (e-Factura / e-Ticket) ----
 const CFE = { '101':'e-Ticket', '111':'e-Factura', '102':'e-Ticket NC', '112':'e-Factura NC' };
 let leidoComb = {};
+// Fecha en cualquier formato habitual -> AAAA-MM-DD ('' si no se reconoce)
+// Importe leído de la foto: acepta 1.234,56 / 1234,56 / 1234.56
+function numeroFoto(v){
+  if(v === null || v === undefined || v === '') return '';
+  if(typeof v === 'number') return Math.abs(v);
+  let s = String(v).replace(/[^\d.,\-]/g, '');
+  const c = s.lastIndexOf(','), d = s.lastIndexOf('.');
+  s = c > d ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  const n = parseFloat(s); return isNaN(n) ? '' : Math.abs(n);
+}
+function fechaISO(v){
+  const s = String(v || '').trim();
+  let m = s.match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);                     // 2026-12-05
+  if(m) return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+  m = s.match(/(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/);                          // 05/12/2026, 5-12-26
+  if(m){ const a = m[3].length === 2 ? '20' + m[3] : m[3]; return `${a}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`; }
+  m = s.match(/^(\d{4})(\d{2})(\d{2})$/);                                           // 20261205
+  if(m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = s.match(/^(\d{2})(\d{2})(\d{4})$/);                                           // 05122026
+  if(m) return `${m[3]}-${m[2]}-${m[1]}`;
+  return '';
+}
+// QR de DGI: ...consultaQR/cfe?RUT,tipoCFE,serie,número,total,fecha,código. Tolera importes con coma decimal y otros formatos de fecha.
 function parsearQRDGI(txt){
   const m = String(txt || '').match(/consultaQR\/cfe\?(.+)$/i);
   if(!m) return null;
   let s = m[1].trim(); try{ s = decodeURIComponent(s); }catch(e){}
-  const p = s.split(',').map(x=>x.trim());
-  if(p.length < 6) return null;
-  const f = (p[5] || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  return { rut: soloDig(p[0]), tipoCFE: p[1], serie: p[2], numero: soloDig(p[3]), total: parseFloat(p[4]),
-    fecha: f ? `${f[3]}-${f[2].padStart(2,'0')}-${f[1].padStart(2,'0')}` : '' };
+  const p = s.split(/[,;]/).map(x=>x.trim());
+  if(p.length < 5) return null;
+  // la fecha es el primer campo, después del número, que parece una fecha
+  let iF = -1;
+  for(let i = 4; i < p.length; i++){ if(fechaISO(p[i]) && /[-\/.]/.test(p[i]) || /^\d{8}$/.test(p[i]) && i > 4){ iF = i; break; } }
+  const totTxt = iF > 4 ? p.slice(4, iF).join('.') : (p[4] || '');
+  const total = parseFloat(String(totTxt).replace(/[^\d.\-]/g, ''));
+  const rut = String(p[0] || '').replace(/\D/g, '');
+  if(!rut) return null;
+  return {
+    rut: rut, tipoCFE: p[1], serie: p[2], numero: String(p[3] || '').replace(/\D/g, ''),
+    total: total, fecha: iF > 0 ? fechaISO(p[iF]) : '',
+    nc: ['102','112','122','132','142','152'].includes(p[1]), texto: txt
+  };
 }
 function cargarImagenQR(fuente){
   return new Promise((resolve, reject)=>{
@@ -690,6 +724,14 @@ async function buscarQR(fuente){
       const q = t && parsearQRDGI(t);
       if(q) return q;
     }
+    // Fotos grandes del celular: un último intento de la mitad de abajo con más resolución
+    if(Math.max(W, H) > 1800){
+      for(const [x,y,w,h] of [[0,H*0.45,W,H*0.55],[0,H*0.3,W,H*0.4]]){
+        const t = await decodificarRecorte(img, x, y, w, h, 2600);
+        const q = t && parsearQRDGI(t);
+        if(q) return q;
+      }
+    }
   }catch(e){ console.warn('QR', e); }
   return null;
 }
@@ -735,12 +777,12 @@ async function procesarImagen(base64, nombre, fuenteQR){
   const qr = await buscarQR(fuenteQR || ('data:image/jpeg;base64,' + base64)) || qrCam;
   if(miId !== lecturaId) return;
   if(qr){
-    leidoComb = { tipoDoc: CFE[qr.tipoCFE] || '', serie: qr.serie || '', qrTipo: qr.tipoCFE || '', receptorFoto: '' };
+    leidoComb = { tipoDoc: CFE[qr.tipoCFE] || '', serie: qr.serie || '', qrTipo: qr.tipoCFE || '', receptorFoto: '', origen: 'QR' };
     document.getElementById('cEmisor').value = '';
     document.getElementById('cRut').value = qr.rut ? rut12(qr.rut) : '';
     document.getElementById('cNumero').value = qr.numero || '';
     document.getElementById('cFecha').value = qr.fecha || '';
-    document.getElementById('cImporte').value = !isNaN(qr.total) ? Math.abs(qr.total) : '';
+    document.getElementById('cImporte').value = !isNaN(qr.total) && qr.total ? Math.abs(qr.total) : '';
     document.getElementById('cReceptor').value = '';
     document.getElementById('cComent').value = '';
     const eTicket = qr.tipoCFE === '101';
@@ -758,15 +800,15 @@ async function procesarImagen(base64, nombre, fuenteQR){
   let data = {}, err = null;
   try{ const r = await post({ accion:'leer', foto: base64 }); if(!r.ok) throw new Error(r.error); data = r.datos || {}; }catch(e){ err = e; }
   if(miId !== lecturaId) return;
-  leidoComb = { tipoDoc: data.tipo_documento || '', serie: data.serie || '', qrTipo: '', receptorFoto: data.rut_receptor ? rut12(data.rut_receptor) : '' };
+  leidoComb = { tipoDoc: data.tipo_documento || '', serie: data.serie || '', qrTipo: '', receptorFoto: data.rut_receptor ? rut12(data.rut_receptor) : '', origen: 'Foto' };
   document.getElementById('cReceptor').value = data.rut_receptor ? rut12(data.rut_receptor) : '';
   document.getElementById('cEmisor').value = data.emisor || '';
   document.getElementById('cRut').value = data.rut ? rut12(data.rut) : '';
   document.getElementById('cNumero').value = data.numero || '';
-  document.getElementById('cFecha').value = data.fecha || '';
-  document.getElementById('cImporte').value = data.importe_total ? Math.abs(Number(data.importe_total)) : '';
+  document.getElementById('cFecha').value = fechaISO(data.fecha);
+  document.getElementById('cImporte').value = numeroFoto(data.importe_total);
   document.getElementById('cComent').value = data.producto || '';
-  if(err) st.innerHTML = `<div class="status warn">No se pudo leer automáticamente. Completá los datos a mano mirando la factura.</div>`;
+  if(err){ st.innerHTML = `<div class="status warn">No se pudo leer la factura. Sacá otra foto más clara, con buena luz y que se vea el código QR o el total.</div>`; return; }
   else {
     st.innerHTML = `<div class="status ok">✓ Datos leídos de la foto (sin código QR). Revisalos contra la factura antes de guardar.</div>`;
     if(data.es_combustible === false) st.insertAdjacentHTML('beforeend', `<div class="status warn" style="margin-top:6px;">Ojo: parece que este comprobante no es de combustible. Los viáticos son boletos y combustible.</div>`);
@@ -784,6 +826,9 @@ async function completarConFoto(miId, base64, qr){
   if(!data){ if(el) el.outerHTML = `<div class="status warn" style="margin-top:6px;">No se pudo leer el resto de la foto: completá el nombre de la estación${qr.tipoCFE === '101' ? '' : ' y el RUT del cliente'} a mano.</div>`; return; }
   const set = (id, v) => { const f = document.getElementById(id); if(f && !f.value && v) f.value = v; };
   set('cEmisor', data.emisor);
+  set('cFecha', fechaISO(data.fecha));            // solo si el QR no trajo fecha
+  set('cImporte', numeroFoto(data.importe_total)); // solo si el QR no trajo importe
+  revisarFecha();
   if(qr.tipoCFE !== '101'){ leidoComb.receptorFoto = data.rut_receptor ? rut12(data.rut_receptor) : ''; set('cReceptor', leidoComb.receptorFoto); }
   set('cComent', data.producto);
   revisarReceptor();
@@ -835,8 +880,8 @@ function revisarFecha(){
 async function guardarFactura(){
   const importe = parseFloat(document.getElementById('cImporte').value);
   const fecha = document.getElementById('cFecha').value;
-  if(!importe || importe <= 0){ alert('Falta el importe.'); return; }
-  if(!fecha){ alert('Falta la fecha.'); return; }
+  if(!importe || importe <= 0){ alert('No se pudo leer el importe de la factura.\n\nSacá otra foto más clara, donde se vea el total o el código QR.'); return; }
+  if(!fecha){ alert('No se pudo leer la fecha de la factura.\n\nSacá otra foto más clara, donde se vea la fecha o el código QR.'); return; }
   if(!fotoComb){ alert('Falta la foto de la factura.'); return; }
   const af = avisoFecha(fecha);
   if(af && !confirm(af + '\n\n¿Guardar igual?')) return;
@@ -848,7 +893,7 @@ async function guardarFactura(){
   if(s && s.rendido + importe > s.topeMes && !confirm(`Con esta factura pasás el tope de ${plata(s.topeMes)}.\nLo que pase del tope no se reintegra.\n\n¿Guardar igual?`)) return;
   const b = document.getElementById('btnComb'); b.disabled = true; b.textContent = 'Guardando...';
   const registro = { id:'c'+Date.now()+Math.floor(Math.random()*1000), doc: DOC, hotel: HOTEL, mes: MES, fecha, importe, rut, tipoDoc: /factura/i.test(leidoComb.tipoDoc||'') ? 'e-Factura' : 'e-Ticket', serie: leidoComb.serie || '', rutReceptor: rut12(document.getElementById('cReceptor').value), qrTipo: leidoComb.qrTipo || '',
-    receptorOrigen: (rut12(document.getElementById('cReceptor').value) && rut12(document.getElementById('cReceptor').value) === (leidoComb.receptorFoto || '')) ? 'foto' : 'manual',
+    origenDatos: leidoComb.origen || 'Foto',
     emisor: document.getElementById('cEmisor').value.trim(), numero: document.getElementById('cNumero').value.trim(),
     comentario: document.getElementById('cComent').value.trim(), foto: fotoComb };
   try{
@@ -1032,7 +1077,7 @@ function admItemHtml(c){
   }
   if(c.foto) acc = `<button class="btn-mini" onclick="admVerFoto('${id}', this)">📷 Ver foto</button>` + acc;
   return `<div class="comp" id="c_${id}"><div class="top"><div><b>${tit}</b><div class="sub">${det}</div>
-      <span class="chip ${esc(clase)}">${esc(est)}</span> <span class="chip ${c.original==='Si'?'orig':'sinorig'}">${c.original==='Si'?'Original recibido':'Sin original'}</span>${c.aNombreEmpresa === false ? ` <span class="chip Rechazado">⚠️ Sin RUT de la empresa${c.rutReceptor ? ' ('+esc(c.rutReceptor)+')' : ''}</span>` : ''}${c.receptorManual ? ` <span class="chip sinorig">✍️ RUT del cliente escrito a mano: revisá la foto</span>` : ''}
+      <span class="chip ${esc(clase)}">${esc(est)}</span> <span class="chip ${c.original==='Si'?'orig':'sinorig'}">${c.original==='Si'?'Original recibido':'Sin original'}</span>${c.aNombreEmpresa === false ? ` <span class="chip Rechazado">⚠️ Sin RUT de la empresa${c.rutReceptor ? ' ('+esc(c.rutReceptor)+')' : ''}</span>` : ''}${c.sinQR ? ` <span class="chip sinorig">📷 Sin QR: datos leídos de la foto, revisá el importe</span>` : ''}
       ${c.motivo ? `<span class="sub"> ${esc(c.motivo)}</span>` : ''}</div>
     <div class="imp" style="font-weight:700; white-space:nowrap; text-align:right;">${plata(c.monto)}${ap}</div></div>
     <div class="acc">${acc}</div><div class="fotobox"></div></div>`;
