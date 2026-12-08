@@ -251,6 +251,7 @@
           <div><label>Hotel</label><div class="pillrow" id="admHotelRow"></div></div>
           <div><label>Mes</label><input type="month" id="admMes" onchange="admRecargar()"></div>
         </div>
+        <button class="btn btn-secondary" id="btnExcel" style="margin-top:12px;" onclick="admExcel()">⬇️ Descargar Excel del mes (comprobantes y reintegros)</button>
         <div class="subtabs">
           <button data-t="comp" onclick="admTab('comp')">🧾 Comprobantes</button>
           <button data-t="dias" onclick="admTab('dias')">📅 Días</button>
@@ -1231,6 +1232,55 @@ async function admPagar(i, pagado){
     x.pago = pagado ? 'Si' : 'No'; x.fechaPago = fecha; admPintarRei();
   }catch(e){ alert(e.message); }
 }
+// ---------- Descargar Excel del hotel y mes elegidos ----------
+function cargarSheetJS(){
+  if(window.XLSX) return Promise.resolve();
+  return new Promise((ok, mal)=>{ const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = ()=>mal(new Error('No se pudo cargar el generador de Excel. Revisá internet.'));
+    document.head.appendChild(s); });
+}
+function aFechaXL(v){ const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2]-1, +m[3]) : (v || ''); }
+function hojaXL(filas, anchos){
+  const ws = XLSX.utils.json_to_sheet(filas, { cellDates: true });
+  ws['!cols'] = anchos.map(w=>({ wch: w }));
+  Object.keys(ws).forEach(k=>{ const c = ws[k]; if(c && c.t === 'd') c.z = 'dd/mm/yyyy'; else if(c && c.t === 'n' && !/^[A-Z]+1$/.test(k)) c.z = '#,##0.00'; });
+  return ws;
+}
+async function admExcel(){
+  const b = document.getElementById('btnExcel'), txt = b.textContent; b.disabled = true; b.textContent = 'Armando el Excel...';
+  try{
+    await cargarSheetJS();
+    const mes = admMes();
+    const [rc, rr] = await Promise.all([
+      admPost({ accion:'admComprobantes', hotel: ADM_HOTEL, mes, estado: '' }),
+      admPost({ accion:'admReintegros', hotel: ADM_HOTEL, mes, calcular: false })
+    ]);
+    const comps = (rc.items || []).map(c=>({
+      'Tipo de Documento': c.tipo === 'Boletos' ? 'Manual' : c.tipoDoc, 'Serie': c.serie, 'Número': c.numero,
+      'Fecha Emisión': aFechaXL(c.fecha), 'Documento Emisor': c.tipo === 'Boletos' ? 'Boletos' : c.rut, 'Emisor': c.emisor,
+      'Moneda': 'UYU', 'Monto': Number(c.monto) || 0, 'Funcionario': c.funcionario, 'Documento funcionario': c.doc, 'Sector': c.sector,
+      'Detalle boletos': c.detalle, 'Comentario': c.comentario, 'Original recibido': c.original, 'Estado': c.estado,
+      'Importe aprobado': c.aprobado === null ? '' : Number(c.aprobado), 'Motivo': c.motivo, 'RUT receptor': c.rutReceptor,
+      'Datos leídos de': c.tipo === 'Boletos' ? '' : (c.sinQR ? 'Foto (sin QR)' : 'QR de DGI'), 'Corregido a mano': c.corregido || '', 'Foto (link)': c.fotoUrl || ''
+    }));
+    const reis = (rr.filas || []).map(x=>({
+      'Mes': mes, 'Funcionario': x.nombre, 'Documento': x.doc, 'Sector': x.sector, 'Tope': x.tope, 'Días no trab.': x.dias,
+      'Descuento días': x.descuento, 'Tope del mes': x.topeMes, 'Boletos aprobados': x.boletos, 'Facturas aprobadas': x.facturas,
+      'Total aprobado': x.aprobado, 'Control': x.control, 'Completado con excedentes': x.completado, 'A reintegrar': x.aReintegrar,
+      'Pendientes sin revisar': x.pendientes, 'Banco': x.banco, 'Cuenta': x.cuenta, 'Pago Si/No': x.pago || 'No', 'Fecha de pago': aFechaXL(x.fechaPago)
+    }));
+    if(!comps.length && !reis.length){ alert(`No hay datos de ${ADM_HOTEL} en ${mesNombre(mes)}.`); return; }
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, hojaXL(comps.length ? comps : [{ 'Sin comprobantes': '' }],
+      [16,7,12,12,15,28,8,12,26,14,10,22,26,10,22,12,24,14,14,30,40]), 'Comprobantes');
+    XLSX.utils.book_append_sheet(wb, hojaXL(reis.length ? reis : [{ 'Todavía no se calcularon los reintegros de este mes': '' }],
+      [9,26,12,10,10,8,12,12,12,12,12,22,14,12,10,12,18,10,12]), 'Reintegros');
+    XLSX.writeFile(wb, `Viaticos_${ADM_HOTEL.replace(' ', '')}_${mes}.xlsx`);
+    if(!reis.length) alert('Ojo: la hoja Reintegros quedó vacía porque todavía no calculaste los reintegros de este mes (pestaña 💵 Reintegros).');
+  }catch(e){ alert('No se pudo armar el Excel: ' + e.message); }
+  finally{ b.disabled = false; b.textContent = txt; }
+}
+
 function admCSV(){
   const filas = ADM_REI.filter(x=>x.aReintegrar>0);
   const head = ['Funcionario','Documento','Banco','Cuenta','Importe','Pagado'];
