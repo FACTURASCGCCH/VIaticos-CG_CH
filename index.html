@@ -182,12 +182,14 @@
     <div class="card" id="combCard" style="display:none;">
       <h3>⛽ Factura de estación de servicio</h3>
       <div class="sub">Sacale una foto a la factura entera, bien derecha y con buena luz. Si tiene código QR, que se vea.</div>
+      <div class="status warn" id="rutEmpresaInfo" style="display:none;"></div>
       <div class="camrow" style="margin-top:12px;">
-        <button class="btn-cam" onclick="abrirCamara()">📷 Usar cámara</button>
-        <button class="btn-cam" onclick="document.getElementById('fileInput').click()">🖼️ Elegir imagen</button>
+        <button class="btn-cam" onclick="document.getElementById('camInput').click()">📷 Sacar foto</button>
+        <button class="btn-cam" onclick="document.getElementById('fileInput').click()">🖼️ Elegir de la galería</button>
       </div>
       <div id="camaraWrap" style="display:none;">
         <video id="video" autoplay playsinline></video>
+        <div id="qrVivo" style="font-size:12.5px; color:#767061; margin-top:6px;"></div>
         <div class="camrow" style="margin-top:8px;">
           <button class="btn-cam btn-cam-primary" onclick="capturarFoto()">Capturar</button>
           <button class="btn-cam" onclick="cerrarCamara()">Cancelar</button>
@@ -195,6 +197,7 @@
       </div>
       <canvas id="canvas" style="display:none;"></canvas>
       <input type="file" id="fileInput" accept="image/*">
+      <input type="file" id="camInput" accept="image/*" capture="environment">
       <div id="previewWrap"></div>
       <div id="statusWrap"></div>
 
@@ -206,6 +209,9 @@
           <div><label>N° de factura</label><input type="text" id="cNumero"></div>
         </div>
         <div id="rutHint" class="sub" style="margin-top:4px;"></div>
+        <label>RUT del cliente (a nombre de quién está la factura)</label>
+        <input type="text" id="cReceptor" inputmode="numeric" placeholder="Vacío si dice consumidor final" onchange="revisarReceptor()">
+        <div id="receptorHint" class="sub" style="margin-top:4px;"></div>
         <div class="row2">
           <div><label>Fecha</label><input type="date" id="cFecha" onchange="revisarFecha()"></div>
           <div><label>Importe total $</label><input type="number" step="0.01" id="cImporte" inputmode="decimal"></div>
@@ -503,6 +509,8 @@ function abrir(q){
   document.getElementById('aBol').classList.toggle('on', q==='bol');
   document.getElementById('aComb').classList.toggle('on', q==='comb');
   if(q==='bol' && !document.querySelector('#tarifas .tarifa')) agregarTarifa();
+  if(q==='comb'){ const e = empresaHotel(), i = document.getElementById('rutEmpresaInfo');
+    if(e){ i.innerHTML = `<span>🧾 En la estación pedí <b>factura con RUT ${esc(fmtRut(e.rut))}</b> (${esc(e.nombre)}). Sin ese RUT la factura no se puede cargar.</span>`; i.style.display='flex'; } }
 }
 function cerrarAcciones(){
   ['bolCard','combCard'].forEach(id=>document.getElementById(id).style.display='none');
@@ -566,11 +574,12 @@ let fotoComb = null, cameraStream = null;
 async function abrirCamara(){
   try{
     cameraStream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'environment' } });
-    document.getElementById('video').srcObject = cameraStream;
+    document.getElementById('video').srcObject = cameraStream; iniciarEscaneoVivo();
     document.getElementById('camaraWrap').style.display = 'block';
   }catch(err){ alert('No se pudo abrir la cámara. Sacá la foto con la app Cámara y usá "Elegir imagen".'); }
 }
 function cerrarCamara(){
+  detenerEscaneoVivo();
   document.getElementById('camaraWrap').style.display = 'none';
   if(cameraStream){ cameraStream.getTracks().forEach(t=>t.stop()); cameraStream = null; }
 }
@@ -583,13 +592,20 @@ async function capturarFoto(){
   const completa = document.createElement('canvas');
   completa.width = video.videoWidth; completa.height = video.videoHeight;
   completa.getContext('2d').drawImage(video, 0, 0);
+  const qrCam = qrVivo;
   cerrarCamara();
+  qrDeCamara = qrCam; qrVivo = null;
   await procesarImagen(dataUrl.split(',')[1], 'Foto tomada con cámara', completa);
 }
 document.getElementById('fileInput').addEventListener('change', async e=>{
   const file = e.target.files[0]; if(!file) return;
   const r = await resizeImage(file, 1280);
   await procesarImagen(r.base64, file.name || 'Foto elegida', file);
+});
+document.getElementById('camInput').addEventListener('change', async e=>{
+  const file = e.target.files[0]; if(!file) return;
+  const r = await resizeImage(file, 1280);
+  await procesarImagen(r.base64, 'Foto de la cámara', file);
 });
 function resizeImage(file, max){
   return new Promise((resolve,reject)=>{
@@ -625,72 +641,179 @@ function cargarImagenQR(fuente){
     img.src = fuente instanceof Blob ? URL.createObjectURL(fuente) : fuente;
   });
 }
-async function decodificarRecorte(img, sx, sy, sw, sh, max){
-  const k = Math.min(1, max / Math.max(sw, sh));
-  const c = document.createElement('canvas'); c.width = Math.round(sw*k); c.height = Math.round(sh*k);
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+// Lee un QR de un canvas: primero el lector del navegador, después jsQR, y por último con más contraste
+async function decodificarCanvas(c, rapido){
   if('BarcodeDetector' in window){
-    try{ const r = await new BarcodeDetector({ formats:['qr_code'] }).detect(c);
-      if(r && r.length) return r.map(x=>x.rawValue).find(v=>/consultaQR/i.test(v)) || r[0].rawValue; }catch(e){}
+    try{
+      const r = await new BarcodeDetector({ formats: ['qr_code'] }).detect(c);
+      if(r && r.length) return r.map(x=>x.rawValue).find(v=>/consultaQR/i.test(v)) || r[0].rawValue;
+    }catch(e){}
   }
   if(typeof jsQR === 'function'){
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     const d = ctx.getImageData(0, 0, c.width, c.height);
-    const r = jsQR(d.data, d.width, d.height, { inversionAttempts:'attemptBoth' });
+    let r = jsQR(d.data, d.width, d.height, { inversionAttempts: rapido ? 'dontInvert' : 'attemptBoth' });
+    if(r && r.data) return r.data;
+    if(rapido) return null;
+    // fotos con poca luz o lavadas: pasar a blanco y negro puro y probar de nuevo
+    const p = d.data; let min = 255, max = 0;
+    for(let i=0;i<p.length;i+=4){ const g = p[i]*0.3 + p[i+1]*0.59 + p[i+2]*0.11; if(g<min) min=g; if(g>max) max=g; }
+    const umbral = min + Math.max(1, max-min) * 0.5;
+    for(let i=0;i<p.length;i+=4){ const g = p[i]*0.3 + p[i+1]*0.59 + p[i+2]*0.11; p[i] = p[i+1] = p[i+2] = g < umbral ? 0 : 255; }
+    r = jsQR(p, d.width, d.height, { inversionAttempts: 'dontInvert' });
     if(r && r.data) return r.data;
   }
   return null;
 }
+async function decodificarRecorte(img, sx, sy, sw, sh, max){
+  const k = max / Math.max(sw, sh);            // achica fotos grandes y agranda recortes chicos
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(sw*k)); c.height = Math.max(1, Math.round(sh*k));
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return decodificarCanvas(c, false);
+}
 async function buscarQR(fuente){
   try{
+    if(!fuente) return null;
     const img = await cargarImagenQR(fuente);
-    const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
-    // los tickets de estación son largos y angostos: probar entera, mitad de abajo y tercio de abajo
-    const intentos = [[0,0,W,H,1600],[0,H*0.45,W,H*0.55,1800],[0,H*0.66,W,H*0.34,1400],[0,0,W,H*0.5,1400]];
+    const W = img.naturalWidth || img.videoWidth || img.width, H = img.naturalHeight || img.videoHeight || img.height;
+    // Toda la hoja; después la parte de abajo (donde suele estar el QR de DGI), los cuatro cuartos y el centro
+    const intentos = [
+      [0,0,W,H,1600], [0,H*0.4,W,H*0.6,1800], [0,H*0.66,W,H*0.34,1400],
+      [0,H*0.5,W*0.55,H*0.5,1400], [W*0.45,H*0.5,W*0.55,H*0.5,1400],
+      [0,0,W*0.55,H*0.5,1400], [W*0.45,0,W*0.55,H*0.5,1400], [W*0.2,H*0.2,W*0.6,H*0.6,1400], [0,0,W,H,1000]
+    ];
     for(const [x,y,w,h,mx] of intentos){
       const t = await decodificarRecorte(img, x, y, w, h, mx);
-      const q = t && parsearQRDGI(t); if(q) return q;
+      const q = t && parsearQRDGI(t);
+      if(q) return q;
     }
   }catch(e){ console.warn('QR', e); }
   return null;
 }
 
+// ---- Escaneo en vivo: mientras la cámara está abierta busca el QR; cuando lo lee, avisa ----
+let qrVivo = null, qrDeCamara = null, escaneoVivo = null;
+function avisoVivo(html, ok){
+  const el = document.getElementById('qrVivo'); if(!el) return;
+  el.innerHTML = html; el.style.color = ok ? '#2f5c39' : '#767061'; el.style.fontWeight = ok ? '700' : '400';
+}
+function detenerEscaneoVivo(){ if(escaneoVivo){ clearInterval(escaneoVivo); escaneoVivo = null; } }
+function iniciarEscaneoVivo(){
+  detenerEscaneoVivo(); qrVivo = null;
+  avisoVivo('🔳 Buscando el código QR… acercá la factura si no lo encuentra.', false);
+  const video = document.getElementById('video');
+  let ocupado = false;
+  escaneoVivo = setInterval(async ()=>{
+    if(ocupado || qrVivo || !cameraStream || !video || !video.videoWidth) return;
+    ocupado = true;
+    try{
+      const W = video.videoWidth, H = video.videoHeight, k = Math.min(1, 1000/Math.max(W,H));
+      const c = document.createElement('canvas'); c.width = Math.round(W*k); c.height = Math.round(H*k);
+      c.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0, c.width, c.height);
+      const t = await decodificarCanvas(c, true);
+      const q = t && parsearQRDGI(t);
+      if(q){ qrVivo = q; detenerEscaneoVivo(); avisoVivo('✓ Código QR leído. Ahora encuadrá la factura entera y tocá <b>Capturar</b>.', true); }
+    }catch(e){}
+    ocupado = false;
+  }, 350);
+}
+
+let lecturaId = 0;
 async function procesarImagen(base64, nombre, fuenteQR){
   fotoComb = base64;
+  const miId = ++lecturaId;
   document.getElementById('previewWrap').innerHTML = `<div class="preview"><img src="data:image/jpeg;base64,${base64}"><div class="sub">${esc(nombre)}</div></div>`;
   const st = document.getElementById('statusWrap');
-  st.innerHTML = `<div class="status busy"><div class="spinner"></div> Leyendo la factura...</div>`;
+  st.innerHTML = `<div class="status busy"><div class="spinner"></div> 🔳 Buscando el código QR de la factura...</div>`;
   document.getElementById('formComb').style.display = 'none';
-  let data = {}, qr = null, err = null;
-  const qrP = buscarQR(fuenteQR || ('data:image/jpeg;base64,' + base64));
-  try{ const r = await post({ accion:'leer', foto: base64 }); if(!r.ok) throw new Error(r.error); data = r.datos || {}; }catch(e){ err = e; }
-  qr = await qrP;
+
+  // 1) Primero el QR de DGI (datos exactos)
+  const qrCam = qrDeCamara; qrDeCamara = null;
+  const qr = await buscarQR(fuenteQR || ('data:image/jpeg;base64,' + base64)) || qrCam;
+  if(miId !== lecturaId) return;
   if(qr){
-    if(qr.rut) data.rut = qr.rut; if(qr.numero) data.numero = qr.numero; if(qr.fecha) data.fecha = qr.fecha;
-    if(qr.serie) data.serie = qr.serie; if(CFE[qr.tipoCFE]) data.tipo_documento = CFE[qr.tipoCFE];
-    if(!isNaN(qr.total)) data.importe_total = Math.abs(qr.total);
+    leidoComb = { tipoDoc: CFE[qr.tipoCFE] || '', serie: qr.serie || '', qrTipo: qr.tipoCFE || '', receptorFoto: '' };
+    document.getElementById('cEmisor').value = '';
+    document.getElementById('cRut').value = qr.rut ? rut12(qr.rut) : '';
+    document.getElementById('cNumero').value = qr.numero || '';
+    document.getElementById('cFecha').value = qr.fecha || '';
+    document.getElementById('cImporte').value = !isNaN(qr.total) ? Math.abs(qr.total) : '';
+    document.getElementById('cReceptor').value = '';
+    document.getElementById('cComent').value = '';
+    const eTicket = qr.tipoCFE === '101';
+    st.innerHTML = `<div class="status ok">🔳 Datos tomados del código QR de DGI: RUT, N°, fecha e importe son exactos.</div>
+      ${eTicket ? `<div class="status warn" style="margin-top:6px;">⛔ Es un e-Ticket (consumidor final): no tiene el RUT de la empresa y no se puede cargar para reintegro.</div>` : ''}
+      <div class="status busy" id="qrCompletando" style="margin-top:6px;"><div class="spinner"></div> Leyendo el nombre de la estación${eTicket ? '' : ' y el RUT del cliente'} en la foto...</div>`;
+    revisarRut(); revisarFecha(); revisarReceptor();
+    document.getElementById('formComb').style.display = 'block';
+    completarConFoto(miId, base64, qr);
+    return;
   }
-  leidoComb = { tipoDoc: data.tipo_documento || '', serie: data.serie || '' };
+
+  // 2) Sin QR: se lee toda la factura de la foto
+  st.innerHTML = `<div class="status busy"><div class="spinner"></div> No tiene código QR (o no se pudo leer). Leyendo la factura...</div>`;
+  let data = {}, err = null;
+  try{ const r = await post({ accion:'leer', foto: base64 }); if(!r.ok) throw new Error(r.error); data = r.datos || {}; }catch(e){ err = e; }
+  if(miId !== lecturaId) return;
+  leidoComb = { tipoDoc: data.tipo_documento || '', serie: data.serie || '', qrTipo: '', receptorFoto: data.rut_receptor ? rut12(data.rut_receptor) : '' };
+  document.getElementById('cReceptor').value = data.rut_receptor ? rut12(data.rut_receptor) : '';
   document.getElementById('cEmisor').value = data.emisor || '';
   document.getElementById('cRut').value = data.rut ? rut12(data.rut) : '';
   document.getElementById('cNumero').value = data.numero || '';
   document.getElementById('cFecha').value = data.fecha || '';
   document.getElementById('cImporte').value = data.importe_total ? Math.abs(Number(data.importe_total)) : '';
   document.getElementById('cComent').value = data.producto || '';
-  if(err && !qr) st.innerHTML = `<div class="status warn">No se pudo leer automáticamente. Completá los datos a mano mirando la factura.</div>`;
+  if(err) st.innerHTML = `<div class="status warn">No se pudo leer automáticamente. Completá los datos a mano mirando la factura.</div>`;
   else {
-    st.innerHTML = `<div class="status ok">✓ Datos leídos. Revisalos contra la factura antes de guardar.</div>`;
-    if(qr) st.insertAdjacentHTML('beforeend', `<div class="status ok" style="margin-top:6px;">🔳 Código QR de DGI leído: RUT, N°, fecha e importe son exactos.</div>`);
+    st.innerHTML = `<div class="status ok">✓ Datos leídos de la foto (sin código QR). Revisalos contra la factura antes de guardar.</div>`;
     if(data.es_combustible === false) st.insertAdjacentHTML('beforeend', `<div class="status warn" style="margin-top:6px;">Ojo: parece que este comprobante no es de combustible. Los viáticos son boletos y combustible.</div>`);
   }
-  revisarRut(); revisarFecha();
+  revisarRut(); revisarFecha(); revisarReceptor();
   document.getElementById('formComb').style.display = 'block';
+}
+
+// Después del QR: la foto completa lo que el QR no trae (estación, RUT del cliente, producto). No pisa los datos del QR.
+async function completarConFoto(miId, base64, qr){
+  let data = null;
+  try{ const r = await post({ accion:'leer', foto: base64 }); if(r.ok) data = r.datos || {}; }catch(e){ console.warn(e); }
+  if(miId !== lecturaId) return;
+  const el = document.getElementById('qrCompletando');
+  if(!data){ if(el) el.outerHTML = `<div class="status warn" style="margin-top:6px;">No se pudo leer el resto de la foto: completá el nombre de la estación${qr.tipoCFE === '101' ? '' : ' y el RUT del cliente'} a mano.</div>`; return; }
+  const set = (id, v) => { const f = document.getElementById(id); if(f && !f.value && v) f.value = v; };
+  set('cEmisor', data.emisor);
+  if(qr.tipoCFE !== '101'){ leidoComb.receptorFoto = data.rut_receptor ? rut12(data.rut_receptor) : ''; set('cReceptor', leidoComb.receptorFoto); }
+  set('cComent', data.producto);
+  revisarReceptor();
+  let html = '';
+  if(data.es_combustible === false) html = `<div class="status warn" style="margin-top:6px;">Ojo: parece que este comprobante no es de combustible. Los viáticos son boletos y combustible.</div>`;
+  if(el) el.outerHTML = html;
 }
 function resetComb(){
   fotoComb = null;
   ['previewWrap','statusWrap','rutHint','fechaHint'].forEach(id=>document.getElementById(id).innerHTML='');
   document.getElementById('formComb').style.display='none';
-  document.getElementById('fileInput').value='';
+  document.getElementById('fileInput').value=''; document.getElementById('camInput').value='';
+}
+// ---- La factura tiene que estar a nombre de la empresa del hotel ----
+const EMPRESAS = { 'Casa Grande':{rut:'218100680017', nombre:'Fideicomiso 39073/2017'}, 'Casa Chica':{rut:'219388110019', nombre:'MJA SAS'} };
+function empresaHotel(){ return ESTADO?.empresa || EMPRESAS[HOTEL] || null; }
+function fmtRut(r){ return r || ''; }
+function avisoReceptor(){
+  const e = empresaHotel(); if(!e) return '';
+  const r = rut12(document.getElementById('cReceptor').value);
+  if(leidoComb.qrTipo === '101') return `Es un e-Ticket (consumidor final): no tiene el RUT de ${e.nombre}.`;
+  if(r === e.rut) return '';
+  const otro = Object.entries(EMPRESAS).find(([h,x]) => h !== HOTEL && x.rut === r);
+  if(otro) return `Esta factura está a nombre de ${otro[1].nombre} (${otro[0]}) y estás rindiendo en ${HOTEL}.${(ESTADO?.hoteles||[]).includes(otro[0]) ? ' Si el gasto es de ' + otro[0] + ', tocá "Cambiar hotel" arriba.' : ''}`;
+  return r ? `La factura está a nombre de otro RUT (${r}), no de ${e.nombre}.` : `La factura no está a nombre de ${e.nombre} (dice consumidor final o no tiene RUT del cliente).`;
+}
+function revisarReceptor(){
+  const e = empresaHotel(), el = document.getElementById('receptorHint'), m = avisoReceptor();
+  el.innerHTML = m ? `<span class="aviso" style="color:#b3261e;">⛔ ${esc(m)} No se puede cargar: para el reintegro la factura tiene que tener el RUT ${esc(fmtRut(e.rut))} (${esc(e.nombre)}).</span>`
+                   : (e && rut12(document.getElementById('cReceptor').value) ? '<span style="color:var(--ok-ink); font-weight:600;">✓ A nombre de ' + esc(e.nombre) + '</span>' : '');
 }
 function revisarRut(){
   const r = rut12(document.getElementById('cRut').value), el = document.getElementById('rutHint');
@@ -719,10 +842,13 @@ async function guardarFactura(){
   if(af && !confirm(af + '\n\n¿Guardar igual?')) return;
   const rut = rut12(document.getElementById('cRut').value);
   if(RUTS_PROPIOS.includes(rut) && !confirm('El RUT es el de una empresa del grupo, no el de la estación.\n\n¿Guardar igual?')) return;
+  const ar = avisoReceptor(), emp = empresaHotel();
+  if(ar){ alert(`⛔ No se puede cargar esta factura.\n\n${ar}\n\nPara el reintegro, la factura tiene que tener el RUT ${emp.rut} (${emp.nombre}). Pedila así en la estación.`); document.getElementById('cReceptor').focus(); return; }
   const s = ESTADO?.resumen;
   if(s && s.rendido + importe > s.topeMes && !confirm(`Con esta factura pasás el tope de ${plata(s.topeMes)}.\nLo que pase del tope no se reintegra.\n\n¿Guardar igual?`)) return;
   const b = document.getElementById('btnComb'); b.disabled = true; b.textContent = 'Guardando...';
-  const registro = { id:'c'+Date.now()+Math.floor(Math.random()*1000), doc: DOC, hotel: HOTEL, mes: MES, fecha, importe, rut, tipoDoc: /factura/i.test(leidoComb.tipoDoc||'') ? 'e-Factura' : 'e-Ticket', serie: leidoComb.serie || '',
+  const registro = { id:'c'+Date.now()+Math.floor(Math.random()*1000), doc: DOC, hotel: HOTEL, mes: MES, fecha, importe, rut, tipoDoc: /factura/i.test(leidoComb.tipoDoc||'') ? 'e-Factura' : 'e-Ticket', serie: leidoComb.serie || '', rutReceptor: rut12(document.getElementById('cReceptor').value), qrTipo: leidoComb.qrTipo || '',
+    receptorOrigen: (rut12(document.getElementById('cReceptor').value) && rut12(document.getElementById('cReceptor').value) === (leidoComb.receptorFoto || '')) ? 'foto' : 'manual',
     emisor: document.getElementById('cEmisor').value.trim(), numero: document.getElementById('cNumero').value.trim(),
     comentario: document.getElementById('cComent').value.trim(), foto: fotoComb };
   try{
@@ -906,7 +1032,7 @@ function admItemHtml(c){
   }
   if(c.foto) acc = `<button class="btn-mini" onclick="admVerFoto('${id}', this)">📷 Ver foto</button>` + acc;
   return `<div class="comp" id="c_${id}"><div class="top"><div><b>${tit}</b><div class="sub">${det}</div>
-      <span class="chip ${esc(clase)}">${esc(est)}</span> <span class="chip ${c.original==='Si'?'orig':'sinorig'}">${c.original==='Si'?'Original recibido':'Sin original'}</span>
+      <span class="chip ${esc(clase)}">${esc(est)}</span> <span class="chip ${c.original==='Si'?'orig':'sinorig'}">${c.original==='Si'?'Original recibido':'Sin original'}</span>${c.aNombreEmpresa === false ? ` <span class="chip Rechazado">⚠️ Sin RUT de la empresa${c.rutReceptor ? ' ('+esc(c.rutReceptor)+')' : ''}</span>` : ''}${c.receptorManual ? ` <span class="chip sinorig">✍️ RUT del cliente escrito a mano: revisá la foto</span>` : ''}
       ${c.motivo ? `<span class="sub"> ${esc(c.motivo)}</span>` : ''}</div>
     <div class="imp" style="font-weight:700; white-space:nowrap; text-align:right;">${plata(c.monto)}${ap}</div></div>
     <div class="acc">${acc}</div><div class="fotobox"></div></div>`;
