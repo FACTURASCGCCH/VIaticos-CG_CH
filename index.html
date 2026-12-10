@@ -312,7 +312,7 @@
       <div id="admTabRei" style="display:none;">
         <div class="card">
           <button class="btn btn-primary" style="margin-top:0;" id="btnCalc" onclick="admCargarRei(true)">Calcular reintegros</button>
-          <div class="sub" style="margin-top:6px;">Calculá de nuevo cada vez que apruebes algo o cambies días. Los pagos ya marcados no se pierden.</div>
+          <div class="sub" style="margin-top:6px;">Se recalcula solo cada vez que entrás a esta pestaña o cambiás de mes. Los pagos ya marcados no se pierden.</div>
           <div id="admReiTot"></div>
         </div>
         <div id="admRei"></div>
@@ -1090,7 +1090,7 @@ function admTab(t){
 function admRecargar(){
   if(ADM_TAB==='comp') admCargarComp();
   else if(ADM_TAB==='dias') admCargarDias();
-  else if(ADM_TAB==='rei') admCargarRei(false);
+  else if(ADM_TAB==='rei') admCargarRei(true);   // siempre recalcula al entrar: así refleja lo último que se aprobó
 }
 function cargando(el){ document.getElementById(el).innerHTML = `<div class="status busy"><div class="spinner"></div> Cargando...</div>`; }
 function fFecha(v){ return v ? v.split('-').reverse().join('/') : ''; }
@@ -1295,6 +1295,7 @@ let ADM_REI = [];
 async function admCargarRei(calcular){
   cargando('admRei'); document.getElementById('admReiTot').innerHTML = '';
   const b = document.getElementById('btnCalc'); b.disabled = true;
+  if(calcular) b.textContent = '⏳ Calculando… (puede tardar unos segundos)';
   try{
     const r = await admPost({ accion:'admReintegros', hotel: ADM_HOTEL, mes: admMes(), calcular });
     ADM_REI = r.filas || [];
