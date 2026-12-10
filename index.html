@@ -273,8 +273,28 @@
             </select>
             <button class="btn-mini" onclick="admCargarComp()">↻ Actualizar</button>
           </div>
-          <div class="sub" style="margin-top:8px;">Cuando llega el papel: <b>✓ Aprobar</b> (marca original recibido y aprueba el importe). Si falta el papel y igual se paga: <b>Sin comprobante</b>.</div>
-          <button class="btn btn-secondary" id="btnAprobarTodos" style="display:none;" onclick="admAprobarRecibidos()">✓ Aprobar todos los que ya tienen el original recibido</button>
+          <div class="sub" style="margin-top:8px;">Podés aprobar <b>de a uno</b> (✓ Aprobar en cada comprobante), <b>todo lo de un funcionario</b> (botón al lado de su nombre) o <b>todo junto</b> (botón de abajo). Aprobar marca el original como recibido y aprueba el importe completo.</div>
+          <button class="btn btn-primary" id="btnAprobarTodos" style="display:none;" onclick="admAprobarTodo()">✓ Aprobar todo</button>
+          <button class="btn btn-secondary" onclick="admNuevoComp()">➕ Cargar un comprobante (administración)</button>
+        </div>
+        <div class="card" id="admNuevoCard" style="display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center;"><h3>➕ Cargar comprobante</h3><button class="link" onclick="document.getElementById('admNuevoCard').style.display='none'">Cerrar</button></div>
+          <div class="sub">Se carga en el hotel y mes elegidos arriba, aunque haya pasado la fecha límite. Queda marcado "Cargado por administración".</div>
+          <label>Funcionario</label><select id="nFunc"></select>
+          <label>Tipo</label>
+          <div class="pillrow" id="nTipoRow"><div class="pill selected" data-val="Factura" onclick="admNuevoTipo('Factura')">⛽ Factura</div><div class="pill" data-val="Boletos" onclick="admNuevoTipo('Boletos')">🚌 Boletos</div></div>
+          <label>Foto (opcional; si tiene QR completa los datos)</label>
+          <input type="file" id="nFoto" accept="image/*" style="display:block; font-size:14px;">
+          <div id="nFotoInfo" class="sub" style="margin-top:4px;"></div>
+          <div id="nFactura">
+            <div class="row2"><div><label>Fecha</label><input type="date" id="nFecha"></div><div><label>N° de factura</label><input type="text" id="nNumero"></div></div>
+            <label>Estación / emisor</label><input type="text" id="nEmisor">
+            <div class="row2"><div><label>RUT estación</label><input type="text" id="nRut" inputmode="numeric"></div><div><label>RUT cliente</label><input type="text" id="nReceptor" inputmode="numeric"></div></div>
+          </div>
+          <div id="nBoletos" style="display:none;"><label>Detalle (ej: 36×129)</label><input type="text" id="nDetalle"></div>
+          <div class="row2"><div><label>Importe $</label><input type="text" id="nImporte" inputmode="decimal"></div><div><label>¿Aprobar ya?</label><select id="nAprobar"><option value="1">Sí, aprobado</option><option value="">No, queda pendiente</option></select></div></div>
+          <label>Comentario</label><input type="text" id="nComent" placeholder="Ej: lo trajo en papel fuera de plazo">
+          <button class="btn btn-primary" id="btnNuevo" onclick="admGuardarNuevo()">Guardar comprobante</button>
         </div>
         <div id="admComp"></div>
       </div>
@@ -1086,15 +1106,19 @@ async function admCargarComp(){
 }
 function admPintarComp(){
   const el = document.getElementById('admComp');
-  const recibidos = ADM_ITEMS.filter(c=>c.estado==='Pendiente' && c.original==='Si').length;
+  const pendientes = ADM_ITEMS.filter(c=>c.estado==='Pendiente');
+  const nFunc = new Set(pendientes.map(c=>c.doc)).size;
   const bt = document.getElementById('btnAprobarTodos');
-  bt.style.display = recibidos ? 'block' : 'none'; bt.textContent = `✓ Aprobar los ${recibidos} que ya tienen el original recibido`;
+  bt.style.display = pendientes.length ? 'block' : 'none';
+  bt.textContent = `✓ Aprobar todo: ${pendientes.length} comprobante(s) de ${nFunc} funcionario(s) · ${plata(pendientes.reduce((s,c)=>s+c.monto,0))}`;
   if(!ADM_ITEMS.length){ el.innerHTML = `<div class="card empty">No hay comprobantes con ese filtro en ${esc(ADM_HOTEL)} · ${esc(mesNombre(admMes()))}.</div>`; return; }
   const grupos = {};
-  ADM_ITEMS.forEach(c=>{ (grupos[c.doc] = grupos[c.doc] || { nombre:c.funcionario, sector:c.sector, items:[] }).items.push(c); });
+  ADM_ITEMS.forEach(c=>{ (grupos[c.doc] = grupos[c.doc] || { doc:c.doc, nombre:c.funcionario, sector:c.sector, items:[] }).items.push(c); });
   el.innerHTML = Object.values(grupos).map(g=>{
     const tot = g.items.reduce((s,c)=>s + (c.estado==='Rechazado'?0:c.monto), 0);
+    const pend = g.items.filter(c=>c.estado==='Pendiente').length;
     return `<div class="card grupo"><div class="grupo-tit"><div><b>${esc(g.nombre)}</b> <span class="sub">${esc(g.sector)}</span></div><div class="sub">${g.items.length} comp. · <b>${plata(tot)}</b></div></div>
+      ${pend ? `<button class="btn-mini si" style="margin:0 0 6px;" onclick="admAprobarFuncionario('${esc(g.doc)}')">✓ Aprobar todo de ${esc(g.nombre.split(' ')[0])} (${pend})</button>` : ''}
       ${g.items.map(admItemHtml).join('')}</div>`;
   }).join('');
 }
@@ -1118,7 +1142,7 @@ function admItemHtml(c){
   }
   if(c.foto) acc = `<button class="btn-mini" onclick="admVerFoto('${id}', this)">📷 Ver foto</button>` + acc;
   return `<div class="comp" id="c_${id}"><div class="top"><div><b>${tit}</b><div class="sub">${det}</div>
-      <span class="chip ${esc(clase)}">${esc(est)}</span> <span class="chip ${c.original==='Si'?'orig':'sinorig'}">${c.original==='Si'?'Original recibido':'Sin original'}</span>${c.aNombreEmpresa === false ? ` <span class="chip Rechazado">⚠️ Sin RUT de la empresa${c.rutReceptor ? ' ('+esc(c.rutReceptor)+')' : ''}</span>` : ''}${c.sinQR ? ` <span class="chip sinorig">📷 Sin QR: datos leídos de la foto, revisá el importe</span>` : ''}${c.corregido ? `<div class="sub" style="margin-top:4px;"><span class="chip Rechazado">✍️ Corregido a mano</span> ${esc(c.corregido)}</div>` : ''}
+      <span class="chip ${esc(clase)}">${esc(est)}</span> <span class="chip ${c.original==='Si'?'orig':'sinorig'}">${c.original==='Si'?'Original recibido':'Sin original'}</span>${c.aNombreEmpresa === false ? ` <span class="chip Rechazado">⚠️ Sin RUT de la empresa${c.rutReceptor ? ' ('+esc(c.rutReceptor)+')' : ''}</span>` : ''}${c.sinQR ? ` <span class="chip sinorig">📷 Sin QR: datos leídos de la foto, revisá el importe</span>` : ''}${c.corregido === 'Cargado por administración' ? ` <span class="chip orig">🗂️ Cargado por administración</span>` : c.corregido ? `<div class="sub" style="margin-top:4px;"><span class="chip Rechazado">✍️ Corregido a mano</span> ${esc(c.corregido)}</div>` : ''}
       ${c.motivo ? `<span class="sub"> ${esc(c.motivo)}</span>` : ''}</div>
     <div class="imp" style="font-weight:700; white-space:nowrap; text-align:right;">${plata(c.monto)}${ap}</div></div>
     <div class="acc">${acc}</div><div class="fotobox"></div></div>`;
@@ -1151,6 +1175,79 @@ function admRechazar(id){
   if(m === null) return;
   admRev(id, { estado:'Rechazado', motivo:m });
 }
+// ---------- aprobar por funcionario o todo junto ----------
+async function admAprobarIds(lista, texto){
+  if(!lista.length) return;
+  if(!confirm(`${texto}\n\nSe marcan como "Original recibido" y se aprueban por su importe completo. ¿Seguir?`)) return;
+  try{
+    const r = await admPost({ accion:'admAprobarVarios', hotel: ADM_HOTEL, ids: lista.map(c=>c.id) });
+    document.getElementById('admComp').insertAdjacentHTML('afterbegin', `<div class="status ok">✓ ${r.aprobados} comprobante(s) aprobado(s).</div>`);
+    setTimeout(admCargarComp, 900);
+  }catch(e){ alert('No se pudo aprobar: ' + e.message); }
+}
+function admAprobarFuncionario(doc){
+  const lista = ADM_ITEMS.filter(c=>c.doc===doc && c.estado==='Pendiente');
+  admAprobarIds(lista, `¿Aprobar los ${lista.length} comprobante(s) pendientes de ${lista[0] ? lista[0].funcionario : ''} (${plata(lista.reduce((s,c)=>s+c.monto,0))})?`);
+}
+function admAprobarTodo(){
+  const lista = ADM_ITEMS.filter(c=>c.estado==='Pendiente');
+  admAprobarIds(lista, `¿Aprobar TODO: ${lista.length} comprobante(s) de ${new Set(lista.map(c=>c.doc)).size} funcionario(s) en ${ADM_HOTEL} (${plata(lista.reduce((s,c)=>s+c.monto,0))})?`);
+}
+
+// ---------- cargar un comprobante desde administración (sin plazo) ----------
+let nFotoB64 = null, nTipo = 'Factura', nQR = null;
+async function admNuevoComp(){
+  const card = document.getElementById('admNuevoCard'); card.style.display = 'block'; card.scrollIntoView({ behavior:'smooth' });
+  ['nFecha','nNumero','nEmisor','nRut','nReceptor','nDetalle','nImporte','nComent'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('nFoto').value=''; nFotoB64 = null; nQR = null; document.getElementById('nFotoInfo').textContent=''; admNuevoTipo('Factura');
+  const sel = document.getElementById('nFunc'); sel.innerHTML = '<option value="">Cargando...</option>';
+  try{
+    const r = await admPost({ accion:'admDias', hotel: ADM_HOTEL, mes: admMes() });
+    sel.innerHTML = '<option value="">Elegí el funcionario...</option>' + (r.funcionarios||[]).map(f=>`<option value="${esc(f.doc)}">${esc(f.nombre)}${f.activo?'':' (baja)'}</option>`).join('');
+  }catch(e){ sel.innerHTML = '<option value="">No se pudo cargar la lista</option>'; }
+}
+function admNuevoTipo(t){
+  nTipo = t;
+  document.querySelectorAll('#nTipoRow .pill').forEach(p=>p.classList.toggle('selected', p.dataset.val===t));
+  document.getElementById('nFactura').style.display = t==='Factura' ? 'block' : 'none';
+  document.getElementById('nBoletos').style.display = t==='Boletos' ? 'block' : 'none';
+}
+document.getElementById('nFoto').addEventListener('change', async e=>{
+  const file = e.target.files[0]; if(!file){ nFotoB64 = null; return; }
+  const info = document.getElementById('nFotoInfo'); info.textContent = 'Buscando el código QR...';
+  nFotoB64 = (await resizeImage(file, 1280)).base64;
+  const qr = await buscarQR(file); nQR = qr;
+  if(qr){
+    admNuevoTipo('Factura');
+    document.getElementById('nRut').value = qr.rut ? rut12(qr.rut) : ''; document.getElementById('nNumero').value = qr.numero || '';
+    document.getElementById('nFecha').value = qr.fecha || ''; if(!isNaN(qr.total) && qr.total) document.getElementById('nImporte').value = qr.total;
+    info.textContent = '🔳 QR leído: RUT, N°, fecha e importe completados. Revisá el resto.';
+  } else info.textContent = '📎 Foto adjunta (sin QR legible): completá los datos a mano.';
+});
+async function admGuardarNuevo(){
+  const doc = document.getElementById('nFunc').value, imp = Number(numeroFoto(document.getElementById('nImporte').value));
+  if(!doc){ alert('Elegí el funcionario.'); return; }
+  if(!imp){ alert('Falta el importe.'); return; }
+  const c = { hotel: ADM_HOTEL, mes: admMes(), doc, tipo: nTipo, importe: imp, foto: nFotoB64, aprobar: !!document.getElementById('nAprobar').value,
+    comentario: document.getElementById('nComent').value.trim(), detalle: document.getElementById('nDetalle').value.trim(),
+    fecha: document.getElementById('nFecha').value, numero: document.getElementById('nNumero').value.trim(), emisor: document.getElementById('nEmisor').value.trim(),
+    rut: rut12(document.getElementById('nRut').value), rutReceptor: rut12(document.getElementById('nReceptor').value),
+    serie: nQR ? nQR.serie : '', tipoDoc: nQR && CFE[nQR.tipoCFE] ? CFE[nQR.tipoCFE] : 'e-Factura' };
+  const b = document.getElementById('btnNuevo'); b.disabled = true; b.textContent = 'Guardando...';
+  try{
+    let r = await post({ pin: admPin, accion:'admCargarComprobante', c });
+    if(!r.ok && r.duplicado){
+      if(!confirm(`⚠️ Esa factura ya está cargada (${r.detalle.nombre}, ${r.detalle.hotel}). ¿Cargarla igual?`)) return;
+      r = await post({ pin: admPin, accion:'admCargarComprobante', c, forzar: true });
+    }
+    if(!r.ok) throw new Error(r.error || 'Error');
+    document.getElementById('admNuevoCard').style.display = 'none';
+    admCargarComp();
+    alert('Comprobante cargado.');
+  }catch(e){ alert('No se pudo guardar: ' + e.message); }
+  finally{ b.disabled = false; b.textContent = 'Guardar comprobante'; }
+}
+
 async function admAprobarRecibidos(){
   const lista = ADM_ITEMS.filter(c=>c.estado==='Pendiente' && c.original==='Si');
   if(!lista.length || !confirm(`¿Aprobar ${lista.length} comprobante(s) por su importe completo?`)) return;
@@ -1218,8 +1315,8 @@ function admPintarRei(){
   el.innerHTML = `<div class="card">` + ADM_REI.map((x,i)=>`<div class="comp rei"><div class="top">
       <div><b>${esc(x.nombre)}</b> <span class="sub">${esc(x.sector)}</span>
         <div class="det">Tope ${plata(x.tope)}${x.dias ? ` − ${x.dias} día(s) = ${plata(x.topeMes)}` : ''} · Aprobado ${plata(x.aprobado)} (boletos ${plata(x.boletos)}, facturas ${plata(x.facturas)})
-        ${x.completado ? `<br>Completado con excedentes: ${plata(x.completado)}` : ''}
-        ${x.control && x.control!=='OK' ? `<br><span class="aviso">${esc(x.control.replace(/(\d+(\.\d+)?)$/, m=>plata(+m)))}</span>` : ''}${x.pendientes ? `<br><span class="aviso">${x.pendientes} pendiente(s) sin revisar</span>` : ''}
+        ${x.completado ? `<br>Cobra el total: se completan ${plata(x.completado)}` : ''}
+        ${x.control && x.control!=='OK' ? `<br><span class="aviso">${esc(x.control.replace(/\d+(\.\d+)?/g, m=>plata(+m)))}</span>` : ''}${x.pendientes ? `<br><span class="aviso">${x.pendientes} pendiente(s) sin revisar</span>` : ''}
         <br>${esc(x.banco)} ${esc(x.cuenta)}</div></div>
       <div class="monto">${plata(x.aReintegrar)}</div></div>
       <div class="pagobox">${x.pago==='Si'
@@ -1266,7 +1363,7 @@ async function admExcel(){
     const reis = (rr.filas || []).map(x=>({
       'Mes': mes, 'Funcionario': x.nombre, 'Documento': x.doc, 'Sector': x.sector, 'Tope': x.tope, 'Días no trab.': x.dias,
       'Descuento días': x.descuento, 'Tope del mes': x.topeMes, 'Boletos aprobados': x.boletos, 'Facturas aprobadas': x.facturas,
-      'Total aprobado': x.aprobado, 'Control': x.control, 'Completado con excedentes': x.completado, 'A reintegrar': x.aReintegrar,
+      'Total aprobado': x.aprobado, 'Control': x.control, 'Completado (cobra el total)': x.completado, 'A reintegrar': x.aReintegrar,
       'Pendientes sin revisar': x.pendientes, 'Banco': x.banco, 'Cuenta': x.cuenta, 'Pago Si/No': x.pago || 'No', 'Fecha de pago': aFechaXL(x.fechaPago)
     }));
     if(!comps.length && !reis.length){ alert(`No hay datos de ${ADM_HOTEL} en ${mesNombre(mes)}.`); return; }
